@@ -164,11 +164,20 @@ class DailyClassAttendance {
   }
 
   factory DailyClassAttendance.fromJson(Map<String, dynamic> json) {
+    DateTime parsedDate;
+    try {
+      parsedDate = json['date'] != null
+          ? DateTime.parse(json['date'].toString())
+          : DateTime.now();
+    } catch (_) {
+      parsedDate = DateTime.now();
+    }
+
     return DailyClassAttendance(
-      id: json['id'] as String,
-      date: DateTime.parse(json['date'] as String),
+      id: json['id']?.toString() ?? '',
+      date: parsedDate,
       timetableEntryId: (json['timetable_entry_id'] as String?) ?? '',
-      weekday: (json['weekday'] as int?) ?? 1,
+      weekday: (json['weekday'] as num?)?.toInt() ?? 1,
       originalSubjectId: (json['original_subject_id'] as String?) ?? '',
       originalSubjectCode: (json['original_subject_code'] as String?) ?? 'SUB',
       originalSubjectName:
@@ -189,7 +198,7 @@ class DailyClassAttendance {
       notes: json['notes'] as String?,
       isExtra: (json['is_extra'] as bool?) ?? false,
       markedAt: json['marked_at'] != null
-          ? DateTime.tryParse(json['marked_at'] as String)
+          ? DateTime.tryParse(json['marked_at'].toString())
           : null,
     );
   }

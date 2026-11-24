@@ -493,9 +493,9 @@ class ResilientAdminRepository implements AdminRepository {
   Future<List<ChatRoom>> fetchChatRooms({String? type}) async {
     try {
       final res = await primary.fetchChatRooms(type: type).timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchChatRooms(type: type);
       return res;
     } catch (e) {
+      debugPrint('ResilientAdminRepository.fetchChatRooms falling back to mock: $e');
       return await fallback.fetchChatRooms(type: type);
     }
   }

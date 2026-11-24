@@ -33,37 +33,6 @@ class SupabaseAttendanceRepository implements AttendanceRepository {
       debugPrint('Local attendance read error: $e');
     }
 
-    // 2. Fetch from Supabase in the background / cloud if connected
-    try {
-      final client = SupabaseService.instance.client;
-      final response = await client
-          .from('user_subjects')
-          .select()
-          .eq('user_id', userId)
-          .order('subject_name', ascending: true);
-
-      if (response is List && response.isNotEmpty) {
-        final cloudSubjects = response.map((data) {
-          final map = data as Map<String, dynamic>;
-          return SubjectAttendance(
-            id: map['id']?.toString() ?? '',
-            subjectCode: (map['subject_code'] as String?) ?? 'SUBJ',
-            subjectName: (map['subject_name'] as String?) ?? 'Subject',
-            attendedClasses: (map['attended_classes'] as num?)?.toInt() ?? 0,
-            totalClasses: (map['total_classes'] as num?)?.toInt() ?? 0,
-            targetPercentage: (map['target_percentage'] as num?)?.toDouble() ?? 75.0,
-            lastUpdated: map['updated_at'] != null ? DateTime.tryParse(map['updated_at'].toString()) : null,
-          );
-        }).toList();
-
-        // Cloud data is fresh - update local cache
-        await _saveLocalSubjects(userId, cloudSubjects);
-        return cloudSubjects;
-      }
-    } catch (e) {
-      debugPrint('Supabase attendance getAttendanceList warning (offline fallback active): $e');
-    }
-
     if (localSubjects.isNotEmpty) {
       return localSubjects;
     }
@@ -76,27 +45,8 @@ class SupabaseAttendanceRepository implements AttendanceRepository {
 
   @override
   Future<void> saveAttendanceList(String userId, List<SubjectAttendance> list) async {
-    // Always persist locally first
+    // Always persist locally
     await _saveLocalSubjects(userId, list);
-
-    // Sync to Supabase cloud
-    try {
-      final client = SupabaseService.instance.client;
-      final rows = list.map((s) => {
-        'id': s.id,
-        'user_id': userId,
-        'subject_code': s.subjectCode,
-        'subject_name': s.subjectName,
-        'attended_classes': s.attendedClasses,
-        'total_classes': s.totalClasses,
-        'target_percentage': s.targetPercentage,
-        'updated_at': DateTime.now().toIso8601String(),
-      }).toList();
-
-      await client.from('user_subjects').upsert(rows, onConflict: 'id');
-    } catch (e) {
-      debugPrint('Supabase saveAttendanceList sync deferred (offline): $e');
-    }
   }
 
   @override

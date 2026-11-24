@@ -60,8 +60,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         return;
       }
 
-      // If user has already completed onboarding, redirect straight to home
-      if (profile?.onboardingCompleted ?? false) {
+      // If user has already completed onboarding or has profile details, redirect straight to home
+      final hasCompleted = (profile?.onboardingCompleted ?? false) ||
+          (profile?.branch != null && profile?.semester != null);
+      if (hasCompleted) {
         context.go('/home');
         return;
       }

@@ -104,9 +104,12 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             cleanEmail.contains('admin');
         final isAdmin = isKnownAdmin || (profile?.role.isAdmin ?? false);
 
+        final hasCompletedOnboarding = (profile?.onboardingCompleted ?? false) ||
+            (profile?.branch != null && profile?.semester != null);
+
         if (isAdmin) {
           context.go('/admin');
-        } else if (profile?.onboardingCompleted ?? false) {
+        } else if (hasCompletedOnboarding) {
           context.go('/home');
         } else {
           context.go('/onboarding');
@@ -176,9 +179,12 @@ class _LoginScreenState extends State<LoginScreen> with SingleTickerProviderStat
             cleanEmail.contains('admin');
         final isAdmin = isKnownAdmin || (profile?.role.isAdmin ?? false);
 
+        final hasCompletedOnboarding = (profile?.onboardingCompleted ?? false) ||
+            (profile?.branch != null && profile?.semester != null);
+
         if (isAdmin) {
           context.go('/admin');
-        } else if (profile?.onboardingCompleted ?? false) {
+        } else if (hasCompletedOnboarding) {
           context.go('/home');
         } else {
           context.go('/onboarding');

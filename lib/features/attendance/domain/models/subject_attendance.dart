@@ -62,14 +62,14 @@ class SubjectAttendance {
 
   factory SubjectAttendance.fromJson(Map<String, dynamic> json) {
     return SubjectAttendance(
-      id: json['id'] as String,
-      subjectCode: json['subject_code'] as String? ?? 'SUBJ',
-      subjectName: json['subject_name'] as String? ?? 'Subject',
+      id: json['id']?.toString() ?? '',
+      subjectCode: (json['subject_code'] as String?) ?? 'SUBJ',
+      subjectName: (json['subject_name'] as String?) ?? 'Subject',
       attendedClasses: (json['attended_classes'] as num?)?.toInt() ?? 0,
       totalClasses: (json['total_classes'] as num?)?.toInt() ?? 0,
       targetPercentage: (json['target_percentage'] as num?)?.toDouble() ?? 75.0,
       lastUpdated: json['last_updated'] != null
-          ? DateTime.tryParse(json['last_updated'] as String)
+          ? DateTime.tryParse(json['last_updated'].toString())
           : null,
     );
   }

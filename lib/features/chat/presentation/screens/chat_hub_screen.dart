@@ -202,12 +202,21 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
     final profile = context.watch<ProfileProvider>().profile;
 
     final filteredRooms = allRooms.where((r) {
-      if (_selectedCategory != null && r.type != _selectedCategory) return false;
+      if (_selectedCategory != null) {
+        final matches = r.category == _selectedCategory ||
+            r.type == _selectedCategory ||
+            (_selectedCategory == 'academic' && (r.type == 'subject' || r.type == 'batch' || r.type == 'public')) ||
+            (_selectedCategory == 'project_study' && (r.type == 'batch' || r.category == 'project_study')) ||
+            (_selectedCategory == 'interest_skill' && (r.type == 'club' || r.category == 'interest_skill')) ||
+            (_selectedCategory == 'official_announcements' && (r.type == 'broadcast' || r.category == 'official_announcements'));
+        if (!matches) return false;
+      }
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
         final nameMatch = r.name.toLowerCase().contains(q);
         final subMatch = r.subjectName?.toLowerCase().contains(q) ?? false;
-        return nameMatch || subMatch;
+        final catMatch = r.category.toLowerCase().contains(q);
+        return nameMatch || subMatch || catMatch;
       }
       return true;
     }).toList();

@@ -183,6 +183,13 @@ class SupabaseProfileRepository implements ProfileRepository {
             );
             return await updateProfile(updated);
           }
+        } else if (!existing.onboardingCompleted && (existing.branch != null || existing.collegeId != null || existing.semester != null)) {
+          final updated = existing.copyWith(onboardingCompleted: true);
+          await _cacheProfile(updated);
+          try {
+            await updateProfile(updated);
+          } catch (_) {}
+          return updated;
         }
         return existing;
       }

@@ -148,20 +148,18 @@ class SubjectAttendanceCard extends StatelessWidget {
                       color: color,
                     ),
                     const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        isSafe
-                            ? (safeBunks > 0
-                                ? 'Can miss $safeBunks class${safeBunks == 1 ? '' : 'es'}'
-                                : 'On margin (75%)')
-                            : 'Attend next $requiredClasses class${requiredClasses == 1 ? '' : 'es'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: color,
-                        ),
+                    Text(
+                      isSafe
+                          ? (safeBunks > 0
+                              ? 'Can miss $safeBunks class${safeBunks == 1 ? '' : 'es'}'
+                              : 'On margin (75%)')
+                          : 'Attend next $requiredClasses class${requiredClasses == 1 ? '' : 'es'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: color,
                       ),
                     ),
                   ],

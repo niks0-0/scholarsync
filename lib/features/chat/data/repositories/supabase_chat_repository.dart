@@ -39,18 +39,19 @@ class SupabaseChatRepository implements ChatRepository {
   @override
   Future<List<ChatRoom>> fetchRooms({String? category, String? collegeId}) async {
     try {
-      var query = _client.from('chat_rooms').select().eq('is_deleted', false);
+      final response = await _client
+          .from('chat_rooms')
+          .select()
+          .eq('is_deleted', false)
+          .order('created_at', ascending: false);
+      var rooms = response.map((data) => ChatRoom.fromJson(data)).toList();
       if (category != null && category.isNotEmpty && category != 'all') {
-        query = query.or('type.eq.$category,category.eq.$category');
+        rooms = rooms.where((r) => r.category == category || r.type == category).toList();
       }
       if (collegeId != null && collegeId.isNotEmpty) {
-        query = query.or('college_id.eq.$collegeId,college_id.is.null');
+        rooms = rooms.where((r) => r.collegeId == null || r.collegeId == collegeId).toList();
       }
-      final response = await query.order('created_at', ascending: false);
-      if (response is List) {
-        return response.map((data) => ChatRoom.fromJson(data as Map<String, dynamic>)).toList();
-      }
-      return [];
+      return rooms;
     } catch (e) {
       debugPrint('Error fetching chat rooms from Supabase: $e');
       return [];
@@ -83,15 +84,19 @@ class SupabaseChatRepository implements ChatRepository {
     String? subjectId,
     String joiningPolicy = 'public_academic',
   }) async {
+    final uuidRegex = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+    final validCollegeId = (collegeId != null && uuidRegex.hasMatch(collegeId)) ? collegeId : null;
+    final validSubjectId = (subjectId != null && uuidRegex.hasMatch(subjectId)) ? subjectId : null;
+
     await _client.from('chatroom_creation_requests').insert({
       'requester_id': requesterId,
       'name': name,
       'description': description,
       'category': category,
-      if (collegeId != null && collegeId.isNotEmpty) 'college_id': collegeId,
+      if (validCollegeId != null) 'college_id': validCollegeId,
       if (branch != null && branch.isNotEmpty) 'branch': branch,
       if (semester != null) 'semester': semester,
-      if (subjectId != null && subjectId.isNotEmpty) 'subject_id': subjectId,
+      if (validSubjectId != null) 'subject_id': validSubjectId,
       'joining_policy': joiningPolicy,
       'status': 'pending',
     });

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../features/resources/presentation/screens/resources_hub_screen.dart';
-import '../../features/academic_catalog/presentation/screens/academic_catalog_screen.dart';
 import '../../features/admin/presentation/screens/admin_backup_manager_screen.dart';
 import '../../features/admin/presentation/screens/admin_announcements_screen.dart';
 import '../../features/admin/presentation/screens/admin_college_management_screen.dart';
@@ -90,9 +89,12 @@ final GoRouter appRouter = GoRouter(
     final isDemoStudentEmail = cleanEmail == 'student@scholarsync.com' ||
         cleanEmail == 'student' ||
         cleanEmail.startsWith('student@');
+    final isUserWhitelisted = isDemoStudentEmail ||
+        cleanEmail == 'nikmahant5@gmail.com' ||
+        cleanEmail == 'technik22422@gmail.com';
     final isAdminUser = isKnownAdminEmail ||
         (role != null && (role.isAdmin || role.canManageCurriculum));
-    final isOnboardingDone = (profile?.onboardingCompleted ?? false) || isDemoStudentEmail;
+    final isOnboardingDone = (profile?.onboardingCompleted ?? false) || isUserWhitelisted;
 
     // 1. Guard: Unauthenticated user accessing protected routes or /admin -> redirect to /welcome
     // If auth is actively restoring session or loading, hold on protected route rather than kicking to welcome

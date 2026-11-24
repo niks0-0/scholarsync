@@ -98,8 +98,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     }).toList();
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.darkBackground : AppColors.background,
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
+        backgroundColor: theme.colorScheme.surface,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded),
           tooltip: 'Back',
@@ -111,8 +114,23 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
             }
           },
         ),
-        title: const Text('Attendance Tracker'),
+        title: Text(
+          'Attendance Tracker',
+          style: theme.textTheme.headlineSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+            fontSize: 18,
+          ),
+        ),
         actions: [
+          IconButton(
+            onPressed: () {
+              if (user != null) {
+                attendance.loadAttendance(user.uid);
+              }
+            },
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Refresh',
+          ),
           IconButton(
             onPressed: _openSmartInsights,
             icon: const Icon(Icons.bolt_rounded, color: AppColors.primary),
@@ -130,42 +148,27 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _openAddSubject,
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.black,
-        tooltip: 'Track Subject',
-        child: const Icon(Icons.add_rounded, size: 28),
-      ),
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async {
-            if (user != null) {
-              await attendance.loadAttendance(user.uid);
-            }
-          },
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppDimensions.spacingLg,
-              vertical: AppDimensions.spacingMd,
+        child: ListView(
+          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppDimensions.spacingLg,
+            vertical: AppDimensions.spacingMd,
+          ),
+          children: [
+            // Top Summary Header
+            AttendanceSummaryHeader(
+              overallPercentage: attendance.overallPercentage,
+              totalAttended: attendance.totalAttended,
+              totalClasses: attendance.totalClasses,
+              atRiskCount: attendance.atRiskCount,
+              onOpenCalculator: _openCalculator,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Top Summary Header
-                AttendanceSummaryHeader(
-                  overallPercentage: attendance.overallPercentage,
-                  totalAttended: attendance.totalAttended,
-                  totalClasses: attendance.totalClasses,
-                  atRiskCount: attendance.atRiskCount,
-                  onOpenCalculator: _openCalculator,
-                ),
-                const SizedBox(height: 16),
+            const SizedBox(height: 16),
 
-                // Today's Timetable-Driven Schedule & Attendance
-                const TodayAttendanceScheduleCard(),
-                const SizedBox(height: 16),
+            // Today's Timetable-Driven Schedule & Attendance
+            const TodayAttendanceScheduleCard(),
+            const SizedBox(height: 16),
 
                 // Filter Pill Selector (All, Safe, At Risk)
                 Container(
@@ -209,12 +212,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                         letterSpacing: -0.3,
                       ),
                     ),
-                    Text(
-                      'Min 75% Required',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    TextButton.icon(
+                      onPressed: _openAddSubject,
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('Add Subject', style: TextStyle(fontSize: 12)),
+                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                     ),
                   ],
                 ),
@@ -287,13 +289,11 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                     ),
                   ),
 
-                const SizedBox(height: 80), // FAB clearance
+                const SizedBox(height: 36),
               ],
             ),
           ),
-        ),
-      ),
-    );
+        );
   }
 
   Widget _buildFilterTab(

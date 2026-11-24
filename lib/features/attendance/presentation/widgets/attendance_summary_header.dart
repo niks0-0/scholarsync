@@ -146,7 +146,7 @@ class AttendanceSummaryHeader extends StatelessWidget {
                     // Metrics pills
                     Row(
                       children: [
-                        Flexible(
+                        Expanded(
                           child: _buildStatPill(
                             context,
                             label: 'Attended',
@@ -155,7 +155,7 @@ class AttendanceSummaryHeader extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Flexible(
+                        Expanded(
                           child: _buildStatPill(
                             context,
                             label: 'At Risk',

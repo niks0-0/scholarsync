@@ -3,6 +3,7 @@ class ChatRoom {
     required this.id,
     required this.name,
     required this.type,
+    this.category = 'academic',
     this.subjectId,
     this.subjectName,
     this.collegeId,
@@ -21,6 +22,7 @@ class ChatRoom {
   final String id;
   final String name;
   final String type; // 'subject', 'batch', 'club', 'broadcast', 'public'
+  final String category; // 'academic', 'project_study', 'interest_skill', 'official_announcements'
   final String? subjectId;
   final String? subjectName;
   final String? collegeId;
@@ -37,23 +39,24 @@ class ChatRoom {
 
   factory ChatRoom.fromJson(Map<String, dynamic> json) {
     return ChatRoom(
-      id: json['id'] as String? ?? '',
-      name: json['name'] as String? ?? '',
-      type: json['type'] as String? ?? 'subject',
-      subjectId: json['subject_id'] as String?,
-      subjectName: json['subject_name'] as String?,
-      collegeId: json['college_id'] as String?,
-      branch: json['branch'] as String?,
-      semester: json['semester'] as int?,
-      batch: json['batch'] as String?,
-      isArchived: (json['is_archived'] as bool?) ?? false,
-      isLocked: (json['is_locked'] as bool?) ?? false,
-      lockedBy: json['locked_by'] as String?,
-      lockReason: json['lock_reason'] as String?,
-      lockedAt: json['locked_at'] != null ? DateTime.tryParse(json['locked_at'] as String) : null,
-      createdBy: json['created_by'] as String?,
+      id: json['id']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      type: json['type']?.toString() ?? 'subject',
+      category: json['category']?.toString() ?? 'academic',
+      subjectId: json['subject_id']?.toString(),
+      subjectName: json['subject_name']?.toString(),
+      collegeId: json['college_id']?.toString(),
+      branch: json['branch']?.toString(),
+      semester: (json['semester'] as num?)?.toInt(),
+      batch: json['batch']?.toString(),
+      isArchived: json['is_archived'] == true,
+      isLocked: json['is_locked'] == true,
+      lockedBy: json['locked_by']?.toString(),
+      lockReason: json['lock_reason']?.toString(),
+      lockedAt: json['locked_at'] != null ? DateTime.tryParse(json['locked_at'].toString()) : null,
+      createdBy: json['created_by']?.toString(),
       createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'] as String)
+          ? DateTime.tryParse(json['created_at'].toString())
           : null,
     );
   }
@@ -63,7 +66,7 @@ class ChatRoom {
       if (id.isNotEmpty) 'id': id,
       'name': name,
       'type': type,
-      'category': type == 'subject' ? 'academic' : (type == 'batch' ? 'academic' : 'interest_skill'),
+      'category': category.isNotEmpty ? category : (type == 'subject' ? 'academic' : (type == 'batch' ? 'academic' : 'interest_skill')),
       'joining_policy': 'public_academic',
       if (subjectId != null && subjectId!.trim().isNotEmpty) 'subject_id': subjectId,
       if (collegeId != null && collegeId!.trim().isNotEmpty) 'college_id': collegeId,
@@ -81,6 +84,7 @@ class ChatRoom {
     String? id,
     String? name,
     String? type,
+    String? category,
     String? subjectId,
     String? subjectName,
     String? collegeId,
@@ -98,6 +102,7 @@ class ChatRoom {
       id: id ?? this.id,
       name: name ?? this.name,
       type: type ?? this.type,
+      category: category ?? this.category,
       subjectId: subjectId ?? this.subjectId,
       subjectName: subjectName ?? this.subjectName,
       collegeId: collegeId ?? this.collegeId,

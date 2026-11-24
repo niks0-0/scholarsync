@@ -613,16 +613,13 @@ class SupabaseAdminRepository implements AdminRepository {
   Future<List<ChatRoom>> fetchChatRooms({String? type}) async {
     try {
       final client = SupabaseService.instance.client;
-      var req = client.from('chat_rooms').select('*, subject:subjects(subject_name)').eq('is_deleted', false);
-      if (type != null && type.isNotEmpty) {
+      var req = client.from('chat_rooms').select().eq('is_deleted', false);
+      if (type != null && type.isNotEmpty && type != 'all') {
         req = req.eq('type', type);
       }
       final List<dynamic> res = await req.order('created_at', ascending: false);
       return res.map((json) {
         final map = Map<String, dynamic>.from(json as Map);
-        if (map['subject'] != null && map['subject'] is Map) {
-          map['subject_name'] = map['subject']['subject_name'];
-        }
         return ChatRoom.fromJson(map);
       }).toList();
     } catch (e) {

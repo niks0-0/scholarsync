@@ -563,7 +563,7 @@ class AdminProvider extends ChangeNotifier {
     try {
       final res = await SupabaseService.instance.client
           .from('chatroom_creation_requests')
-          .select()
+          .select('*, profiles!requester_id(full_name, email, roll_number, branch)')
           .eq('status', 'pending')
           .order('created_at', ascending: false);
       if (res is List) {

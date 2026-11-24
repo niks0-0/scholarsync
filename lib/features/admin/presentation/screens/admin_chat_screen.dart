@@ -619,7 +619,18 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
     final admin = context.watch<AdminProvider>();
     final rooms = _selectedTypeFilter == null
         ? admin.chatRooms
-        : admin.chatRooms.where((r) => r.type == _selectedTypeFilter).toList();
+        : admin.chatRooms.where((r) {
+            if (_selectedTypeFilter == 'subject') {
+              return r.type == 'subject' || r.category == 'academic';
+            } else if (_selectedTypeFilter == 'batch') {
+              return r.type == 'batch' || r.category == 'project_study';
+            } else if (_selectedTypeFilter == 'club') {
+              return r.type == 'club' || r.category == 'interest_skill';
+            } else if (_selectedTypeFilter == 'broadcast') {
+              return r.type == 'broadcast' || r.type == 'public' || r.category == 'official_announcements';
+            }
+            return r.type == _selectedTypeFilter || r.category == _selectedTypeFilter;
+          }).toList();
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -721,6 +732,13 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                     selected: _selectedTypeFilter == 'club',
                     selectedColor: const Color(0xFFD97706).withValues(alpha: 0.25),
                     onSelected: (_) => setState(() => _selectedTypeFilter = 'club'),
+                  ),
+                  const SizedBox(width: 8),
+                  ChoiceChip(
+                    label: const Text('Announcements'),
+                    selected: _selectedTypeFilter == 'broadcast',
+                    selectedColor: const Color(0xFF10B981).withValues(alpha: 0.25),
+                    onSelected: (_) => setState(() => _selectedTypeFilter = 'broadcast'),
                   ),
                 ],
               ),
@@ -968,6 +986,17 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                           final category = req['category']?.toString() ?? 'academic';
                           final desc = req['description']?.toString() ?? 'No description provided';
                           final policy = req['joining_policy']?.toString() ?? 'public_academic';
+                          final branch = req['branch']?.toString() ?? '';
+                          final semester = req['semester']?.toString() ?? '';
+                          final createdAt = req['created_at'] != null ? DateTime.tryParse(req['created_at'].toString()) : null;
+                          final dateStr = createdAt != null 
+                              ? '${createdAt.year}-${createdAt.month.toString().padLeft(2, '0')}-${createdAt.day.toString().padLeft(2, '0')} ${createdAt.hour.toString().padLeft(2, '0')}:${createdAt.minute.toString().padLeft(2, '0')}'
+                              : 'Recently';
+
+                          final profile = req['profiles'] is Map ? (req['profiles'] as Map) : null;
+                          final studentName = profile?['full_name']?.toString() ?? 'Verified Student';
+                          final studentEmail = profile?['email']?.toString() ?? '';
+                          final rollNumber = profile?['roll_number']?.toString() ?? '';
 
                           return Container(
                             padding: const EdgeInsets.all(16),
@@ -979,23 +1008,24 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                // Header: Room Name & Category
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
                                     Expanded(
                                       child: Text(
                                         name,
-                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Colors.white),
+                                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.white),
                                       ),
                                     ),
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                       decoration: BoxDecoration(
                                         color: AppColors.warning.withValues(alpha: 0.2),
-                                        borderRadius: BorderRadius.circular(4),
+                                        borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
-                                        category.toUpperCase(),
+                                        category.replaceAll('_', ' ').toUpperCase(),
                                         style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.warning),
                                       ),
                                     ),
@@ -1004,11 +1034,74 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                                 const SizedBox(height: 6),
                                 Text(
                                   desc,
-                                  style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
+                                  style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.8)),
+                                ),
+                                const SizedBox(height: 12),
+
+                                // Requester Details Card (Verification & Safety)
+                                Container(
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.04),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const Icon(Icons.person_pin_rounded, size: 16, color: AppColors.primary),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            studentName,
+                                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.white),
+                                          ),
+                                          if (studentEmail.isNotEmpty) ...[
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              '($studentEmail)',
+                                              style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.5)),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Row(
+                                        children: [
+                                          if (branch.isNotEmpty) ...[
+                                            Text(
+                                              branch,
+                                              style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.7)),
+                                            ),
+                                          ],
+                                          if (semester.isNotEmpty) ...[
+                                            Text(
+                                              ' • Semester $semester',
+                                              style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.7)),
+                                            ),
+                                          ],
+                                          if (rollNumber.isNotEmpty) ...[
+                                            Text(
+                                              ' • Roll #$rollNumber',
+                                              style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.7)),
+                                            ),
+                                          ],
+                                          const Spacer(),
+                                          Icon(Icons.schedule_rounded, size: 12, color: Colors.white.withValues(alpha: 0.4)),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            dateStr,
+                                            style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.4)),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  'Policy: $policy',
+                                  'Access Policy: $policy',
                                   style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.white.withValues(alpha: 0.5)),
                                 ),
                                 const SizedBox(height: 12),

@@ -74,9 +74,27 @@ class SupabaseTimetableRepository implements TimetableRepository {
   Future<TimetableEntry> createEntry(TimetableEntry entry) async {
     try {
       final client = SupabaseService.instance.client;
+      final payload = Map<String, dynamic>.from(entry.toJson());
+      if (entry.id.isEmpty) {
+        payload.remove('id');
+      }
+      var subjectIdVal = payload['subject_id'];
+      final uuidRegex = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+      if (subjectIdVal == null || (subjectIdVal is String && !uuidRegex.hasMatch(subjectIdVal))) {
+        final subRes = await client.from('subjects').insert({
+          'subject_code': entry.subject?.subjectCode ?? 'GEN',
+          'subject_name': entry.subject?.subjectName ?? 'General Subject',
+          'branch': entry.subject?.branch ?? 'General',
+          'semester': entry.subject?.semester ?? 1,
+          'is_active': true,
+        }).select('id').single();
+        subjectIdVal = subRes['id'];
+        payload['subject_id'] = subjectIdVal;
+      }
+
       final response = await client
           .from('timetable_entries')
-          .insert(entry.toJson())
+          .insert(payload)
           .select('*, subjects(*)')
           .single();
 
@@ -91,9 +109,27 @@ class SupabaseTimetableRepository implements TimetableRepository {
   Future<TimetableEntry> updateEntry(TimetableEntry entry) async {
     try {
       final client = SupabaseService.instance.client;
+      final payload = Map<String, dynamic>.from(entry.toJson());
+      if (entry.id.isEmpty) {
+        payload.remove('id');
+      }
+      var subjectIdVal = payload['subject_id'];
+      final uuidRegex = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+      if (subjectIdVal == null || (subjectIdVal is String && !uuidRegex.hasMatch(subjectIdVal))) {
+        final subRes = await client.from('subjects').insert({
+          'subject_code': entry.subject?.subjectCode ?? 'GEN',
+          'subject_name': entry.subject?.subjectName ?? 'General Subject',
+          'branch': entry.subject?.branch ?? 'General',
+          'semester': entry.subject?.semester ?? 1,
+          'is_active': true,
+        }).select('id').single();
+        subjectIdVal = subRes['id'];
+        payload['subject_id'] = subjectIdVal;
+      }
+
       final response = await client
           .from('timetable_entries')
-          .update(entry.toJson())
+          .update(payload)
           .eq('id', entry.id)
           .eq('user_id', entry.userId)
           .select('*, subjects(*)')
