@@ -5,7 +5,7 @@ This is a standalone static site. It does not change the Flutter app. GitHub Pag
 ## One-time setup
 
 1. In Firebase Authentication, enable Google sign-in and add niks0-0.github.io to authorized domains.
-2. In the linked Google Cloud project, enable the Google Drive API. The admin page requests the limited `drive.file` permission through Google sign-in; sign in as nikmahant5@gmail.com and allow it. Never put a Google refresh token, service-account key, or client secret in the site.
+2. In the linked Google Cloud project, enable the Google Drive API and add `https://www.googleapis.com/auth/drive.file` under Google Auth Platform → Data Access. If the consent screen is in Testing, add nikmahant5@gmail.com as a test user. The admin page requests this limited permission through Google sign-in. Never put a Google refresh token, service-account key, or client secret in the site.
 3. In Supabase, configure the Firebase third-party JWT integration used by ScholarSync. The Firebase ID token must be accepted as the authenticated role.
 4. Run setup.sql once in the Supabase SQL Editor. This creates the public release bucket and visitor request log, allows visitors to submit email/version only, limits request viewing and release metadata updates to nikmahant5@gmail.com, and gives visitors no read access to the request log. Never put a Supabase secret/service-role key in the site.
 5. In GitHub, open repository Settings → Pages and set the source to GitHub Actions. The workflow deploys the site folder on pushes to master, main, or `codex/apk-download-site-live`.
