@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b14">
+  <meta name="description" content="ScholarSync release management.">
+  <title>ScholarSync release management</title>
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="wrap topbar">
+    <a class="brand text-link" href="../"><span class="brand-mark" aria-hidden="true">S</span><span>ScholarSync</span></a>
+    <a class="nav-link" href="../">Download page</a>
+  </header>
+
+  <main class="wrap">
+    <section class="admin-wrap">
+      <div class="admin-card">
+        <div class="eyebrow">Release management</div>
+        <h1>Publish an APK</h1>
+        <p class="admin-intro">Sign in with the approved Google account to upload a version. The public download page changes only after the APK and release details are saved.</p>
+
+        <div class="admin-controls" id="signed-out">
+          <button class="button" id="sign-in" type="button">Continue with Google</button>
+        </div>
+
+        <section class="hidden" id="editor" aria-label="Upload a new release">
+          <div class="admin-controls">
+            <span class="account" id="account"></span>
+            <button class="button button-secondary" id="sign-out" type="button">Sign out</button>
+          </div>
+          <form class="form" id="upload-form">
+            <label class="field" for="version">
+              Version
+              <input id="version" name="version" required maxlength="32" placeholder="1.2.0" autocomplete="off">
+              <span class="help">Use a new version each time, for example 1.2.0.</span>
+            </label>
+            <label class="field" for="apk">
+              APK file
+              <input id="apk" name="apk" type="file" accept=".apk,application/vnd.android.package-archive" required>
+              <span class="help">Choose a signed Android APK. Keep using the same release signing key for updates.</span>
+            </label>
+            <label class="field" for="admin-message">
+              Message from admin
+              <textarea id="admin-message" name="admin-message" maxlength="4000" placeholder="What changed in this version?"></textarea>
+            </label>
+            <label class="field" for="preview">
+              <span><input id="preview" type="checkbox"> Mark as preview</span>
+            </label>
+            <button class="button" id="publish" type="submit">Upload and publish</button>
+          </form>
+        </section>
+        <div class="status" id="status" role="status" aria-live="polite"></div>
+      </div>
+
+      <section class="admin-card visitors-card hidden" id="visitors" aria-labelledby="visitors-title">
+        <div class="visitors-heading">
+          <h2 id="visitors-title">Download requests</h2>
+          <button class="button button-secondary" id="refresh-visitors" type="button">Refresh</button>
+        </div>
+        <p class="help">Requests are shown newest first. Emails are entered by visitors and are not verified.</p>
+        <div class="status" id="visitors-status" role="status" aria-live="polite"></div>
+        <div class="table-wrap">
+          <table class="visitors-table">
+            <thead>
+              <tr><th>Visitor email</th><th>APK version</th><th>Requested at</th></tr>
+            </thead>
+            <tbody id="visitors-body"></tbody>
+          </table>
+        </div>
+        <div class="visitors-footer">
+          <button class="button button-secondary hidden" id="load-older" type="button">Load older requests</button>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <footer class="wrap footer">Release uploads and visitor requests are restricted to the approved account.</footer>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      onAuthStateChanged,
+      sendEmailVerification,
+      signInWithPopup,
+      signOut,
+    } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+    import { adminEmail, firebaseConfig, releaseBucket, supabaseAnonKey, supabaseUrl } from "../config.js";
+
+    const firebaseApp = initializeApp(firebaseConfig);
+    const auth = getAuth(firebaseApp);
+    const client = createClient(supabaseUrl, supabaseAnonKey, {
+      accessToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+    });
+    const bucket = client.storage.from(releaseBucket);
+    const byId = (id) => document.getElementById(id);
+    const visitorPageSize = 100;
+    let visitorOffset = 0;
+
+    function setStatus(message, isError = false) {
+      const status = byId("status");
+      status.textContent = message;
+      status.classList.toggle("error", isError);
+    }
+
+    function setVisitorsStatus(message, isError = false) {
+      const status = byId("visitors-status");
+      status.textContent = message;
+      status.classList.toggle("error", isError);
+    }
+
+    async function loadVisitors(append = false) {
+      const buttons = [byId("refresh-visitors"), byId("load-older")];
+      const body = byId("visitors-body");
+      buttons.forEach((button) => { button.disabled = true; });
+      if (!append) {
+        visitorOffset = 0;
+        body.replaceChildren();
+      }
+      setVisitorsStatus("Loading requests…");
+
+      try {
+        const { data, error } = await client
+          .from("apk_download_requests")
+          .select("email,release_version,created_at")
+          .order("created_at", { ascending: false })
+          .range(visitorOffset, visitorOffset + visitorPageSize - 1);
+        if (error) throw error;
+
+        if (!data.length && !visitorOffset) {
+          const row = document.createElement("tr");
+          const cell = document.createElement("td");
+          cell.colSpan = 3;
+          cell.className = "visitors-empty";
+          cell.textContent = "No download requests yet.";
+          row.append(cell);
+          body.append(row);
+        } else {
+          for (const request of data) {
+            const row = document.createElement("tr");
+            const email = document.createElement("td");
+            const version = document.createElement("td");
+            const time = document.createElement("td");
+            email.textContent = request.email;
+            version.textContent = request.release_version;
+            time.textContent = new Intl.DateTimeFormat(undefined, {
+              dateStyle: "medium",
+              timeStyle: "short",
+            }).format(new Date(request.created_at));
+            row.append(email, version, time);
+            body.append(row);
+          }
+        }
+        visitorOffset += data.length;
+        byId("load-older").classList.toggle("hidden", data.length < visitorPageSize);
+        setVisitorsStatus(visitorOffset + " request" + (visitorOffset === 1 ? "" : "s") + " loaded");
+      } catch {
+        setVisitorsStatus("Could not load requests. Check the Supabase setup.", true);
+      } finally {
+        buttons.forEach((button) => { button.disabled = false; });
+      }
+    }
+
+    byId("sign-in").addEventListener("click", async () => {
+      setStatus("");
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "Google sign-in failed.", true);
+      }
+    });
+
+    byId("sign-out").addEventListener("click", () => signOut(auth));
+    byId("refresh-visitors").addEventListener("click", () => loadVisitors());
+    byId("load-older").addEventListener("click", () => loadVisitors(true));
+
+    onAuthStateChanged(auth, async (user) => {
+      byId("signed-out").classList.toggle("hidden", Boolean(user));
+      byId("editor").classList.add("hidden");
+      byId("visitors").classList.add("hidden");
+      if (!user) return;
+
+      if ((user.email || "").toLowerCase() !== adminEmail.toLowerCase()) {
+        await signOut(auth);
+        setStatus("This Google account is not allowed to manage releases.", true);
+        return;
+      }
+
+      byId("account").textContent = "Admin session active";
+      byId("editor").classList.remove("hidden");
+      if (user.emailVerified) {
+        byId("visitors").classList.remove("hidden");
+        setStatus("");
+        await loadVisitors();
+      } else {
+        setStatus("Firebase email verification is required before managing releases. Try publishing to receive a verification link.", true);
+      }
+    });
+
+    byId("upload-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      let user = auth.currentUser;
+      const version = byId("version").value.trim();
+      const file = byId("apk").files[0];
+      const adminMessage = byId("admin-message").value.trim();
+
+      if (!user || (user.email || "").toLowerCase() !== adminEmail.toLowerCase()) {
+        setStatus("Sign in with the approved Google account first.", true);
+        return;
+      }
+      try {
+        await user.reload();
+        user = auth.currentUser;
+        if (!user?.emailVerified) {
+          if (user) await sendEmailVerification(user);
+          setStatus("Firebase sent an email verification link. Open it, return here, and publish again.");
+          return;
+        }
+      } catch {
+        setStatus("Firebase could not verify the account. Please try again.", true);
+        return;
+      }
+      if (!/^[A-Za-z0-9][A-Za-z0-9.+_-]{0,31}$/.test(version)) {
+        setStatus("Enter a version using letters, numbers, dots, plus, underscores, or hyphens.", true);
+        return;
+      }
+      if (!file || !file.name.toLowerCase().endsWith(".apk") || file.size === 0) {
+        setStatus("Choose a non-empty .apk file.", true);
+        return;
+      }
+      if (!window.confirm("Publish ScholarSync " + version + " as the latest download?")) return;
+
+      const publishButton = byId("publish");
+      publishButton.disabled = true;
+      publishButton.textContent = "Uploading…";
+      setStatus("Uploading the APK. Keep this page open.");
+      const filePath = "versions/" + version + "/scholarsync.apk";
+
+      try {
+        const apkUpload = await bucket.upload(filePath, file, {
+          cacheControl: "31536000",
+          contentType: "application/vnd.android.package-archive",
+          upsert: false,
+        });
+        if (apkUpload.error) throw apkUpload.error;
+
+        const release = {
+          version: version,
+          filePath: filePath,
+          fileName: "ScholarSync-" + version + ".apk",
+          sizeBytes: file.size,
+          publishedAt: new Date().toISOString(),
+          adminMessage: adminMessage,
+          isPreview: byId("preview").checked,
+        };
+        const metadata = new Blob([JSON.stringify(release, null, 2)], { type: "application/json" });
+        const metadataUpload = await bucket.upload("latest.json", metadata, {
+          cacheControl: "0",
+          contentType: "application/json",
+          upsert: true,
+        });
+        if (metadataUpload.error) {
+          throw new Error("APK uploaded, but the latest-version pointer could not be updated: " + metadataUpload.error.message);
+        }
+
+        setStatus("ScholarSync " + version + " is now the latest download.");
+        byId("upload-form").reset();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "Upload failed.", true);
+      } finally {
+        publishButton.disabled = false;
+        publishButton.textContent = "Upload and publish";
+      }
+    });
+  </script>
+</body>
+</html>
