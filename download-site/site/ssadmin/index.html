@@ -22,13 +22,17 @@
         <p class="admin-intro">Sign in with the approved Google account to upload a version. The public download page changes only after the APK and release details are saved.</p>
 
         <div class="admin-controls" id="signed-out">
-          <button class="button" id="sign-in" type="button">Continue with Google</button>
+          <button class="button" id="sign-in" type="button">Sign in and connect Drive</button>
         </div>
 
         <section class="hidden" id="editor" aria-label="Upload a new release">
           <div class="admin-controls">
             <span class="account" id="account"></span>
             <button class="button button-secondary" id="sign-out" type="button">Sign out</button>
+          </div>
+          <div class="admin-controls">
+            <span class="account" id="drive-account">Connect Google Drive to upload APKs.</span>
+            <button class="button button-secondary" id="connect-drive" type="button">Connect Google Drive</button>
           </div>
           <form class="form" id="upload-form">
             <label class="field" for="version">
@@ -76,7 +80,7 @@
     </section>
   </main>
 
-  <footer class="wrap footer">Release uploads and visitor requests are restricted to the approved account.</footer>
+  <footer class="wrap footer">APK files are stored in the admin’s Google Drive. Visitor requests remain in Supabase.</footer>
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
@@ -84,6 +88,7 @@
       getAuth,
       GoogleAuthProvider,
       onAuthStateChanged,
+      reauthenticateWithPopup,
       sendEmailVerification,
       signInWithPopup,
       signOut,
@@ -99,7 +104,11 @@
     const bucket = client.storage.from(releaseBucket);
     const byId = (id) => document.getElementById(id);
     const visitorPageSize = 100;
+    const driveScope = "https://www.googleapis.com/auth/drive.file";
+    const apkMimeType = "application/vnd.android.package-archive";
+    const driveFolderMimeType = "application/vnd.google-apps.folder";
     let visitorOffset = 0;
+    let driveAccessToken = null;
 
     function setStatus(message, isError = false) {
       const status = byId("status");
@@ -111,6 +120,111 @@
       const status = byId("visitors-status");
       status.textContent = message;
       status.classList.toggle("error", isError);
+    }
+
+    async function driveRequest(path, { method = "GET", body } = {}) {
+      if (!driveAccessToken) throw new Error("Connect Google Drive before publishing.");
+      const response = await fetch("https://www.googleapis.com/drive/v3" + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + driveAccessToken,
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (response.status === 401) {
+        driveAccessToken = null;
+        byId("drive-account").textContent = "Google Drive needs to be reconnected.";
+        throw new Error("Google Drive session expired. Reconnect Drive and try again.");
+      }
+      if (!response.ok) {
+        throw new Error(result.error?.message || "Google Drive request failed (" + response.status + ").");
+      }
+      return result;
+    }
+
+    async function getDriveFolderId(user) {
+      const storageKey = "scholarsyncDriveFolderId:" + user.uid;
+      const savedFolderId = localStorage.getItem(storageKey);
+      if (savedFolderId) return savedFolderId;
+
+      try {
+        const latestUrl = bucket.getPublicUrl("latest.json").data.publicUrl;
+        const response = await fetch(latestUrl + "?t=" + Date.now(), { cache: "no-store" });
+        if (response.ok) {
+          const release = await response.json();
+          if (typeof release.driveFolderId === "string" && release.driveFolderId) {
+            localStorage.setItem(storageKey, release.driveFolderId);
+            return release.driveFolderId;
+          }
+        }
+      } catch {
+        // A missing first-release pointer is expected.
+      }
+
+      const folder = await driveRequest("/files?fields=id", {
+        method: "POST",
+        body: { name: "ScholarSync APK Releases", mimeType: driveFolderMimeType },
+      });
+      if (!folder.id) throw new Error("Google Drive did not return the release folder ID.");
+      localStorage.setItem(storageKey, folder.id);
+      return folder.id;
+    }
+
+    async function uploadDriveFile(sessionUrl, file) {
+      // shortcut: failed chunks restart on retry; persist upload offsets if APK uploads often fail mid-transfer.
+      const chunkSize = 8 * 1024 * 1024;
+      let start = 0;
+      while (start < file.size) {
+        const end = Math.min(start + chunkSize, file.size);
+        const result = await new Promise((resolve, reject) => {
+          const request = new XMLHttpRequest();
+          request.open("PUT", sessionUrl);
+          request.setRequestHeader("Authorization", "Bearer " + driveAccessToken);
+          request.setRequestHeader("Content-Type", apkMimeType);
+          request.setRequestHeader("Content-Range", "bytes " + start + "-" + (end - 1) + "/" + file.size);
+          request.upload.addEventListener("progress", (event) => {
+            if (event.lengthComputable) {
+              const uploadedBytes = start + event.loaded;
+              setStatus("Uploading APK to Google Drive… " + Math.round((uploadedBytes / file.size) * 100) + "%");
+            }
+          });
+          request.addEventListener("load", () => {
+            let body = {};
+            try { body = JSON.parse(request.responseText); } catch {}
+            resolve({ status: request.status, body });
+          });
+          request.addEventListener("error", () => reject(new Error("Network error while uploading to Google Drive.")));
+          request.send(file.slice(start, end));
+        });
+
+        if (result.status === 308) {
+          start = end;
+          continue;
+        }
+        if (result.status === 200 || result.status === 201) return result.body;
+        throw new Error(result.body.error?.message || "Google Drive upload failed (" + result.status + ").");
+      }
+      throw new Error("Google Drive did not complete the APK upload.");
+    }
+
+    async function connectGoogleDrive() {
+      const provider = new GoogleAuthProvider();
+      provider.addScope(driveScope);
+      provider.setCustomParameters({ prompt: "select_account" });
+      const result = auth.currentUser
+        ? await reauthenticateWithPopup(auth.currentUser, provider)
+        : await signInWithPopup(auth, provider);
+      if ((result.user.email || "").toLowerCase() !== adminEmail.toLowerCase()) {
+        driveAccessToken = null;
+        await signOut(auth);
+        throw new Error("This Google account is not allowed to manage releases.");
+      }
+      driveAccessToken = GoogleAuthProvider.credentialFromResult(result)?.accessToken || null;
+      if (!driveAccessToken) throw new Error("Google Drive access was not granted. Connect Drive and allow the requested permission.");
+      byId("drive-account").textContent = "Google Drive connected";
+      byId("connect-drive").textContent = "Reconnect Google Drive";
     }
 
     async function loadVisitors(append = false) {
@@ -167,16 +281,26 @@
 
     byId("sign-in").addEventListener("click", async () => {
       setStatus("");
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
       try {
-        await signInWithPopup(auth, provider);
+        await connectGoogleDrive();
       } catch (error) {
         setStatus(error instanceof Error ? error.message : "Google sign-in failed.", true);
       }
     });
 
-    byId("sign-out").addEventListener("click", () => signOut(auth));
+    byId("connect-drive").addEventListener("click", async () => {
+      setStatus("");
+      try {
+        await connectGoogleDrive();
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : "Google Drive connection failed.", true);
+      }
+    });
+
+    byId("sign-out").addEventListener("click", () => {
+      driveAccessToken = null;
+      signOut(auth);
+    });
     byId("refresh-visitors").addEventListener("click", () => loadVisitors());
     byId("load-older").addEventListener("click", () => loadVisitors(true));
 
@@ -184,15 +308,22 @@
       byId("signed-out").classList.toggle("hidden", Boolean(user));
       byId("editor").classList.add("hidden");
       byId("visitors").classList.add("hidden");
-      if (!user) return;
+      if (!user) {
+        driveAccessToken = null;
+        byId("drive-account").textContent = "Connect Google Drive to upload APKs.";
+        byId("connect-drive").textContent = "Connect Google Drive";
+        return;
+      }
 
       if ((user.email || "").toLowerCase() !== adminEmail.toLowerCase()) {
+        driveAccessToken = null;
         await signOut(auth);
         setStatus("This Google account is not allowed to manage releases.", true);
         return;
       }
 
       byId("account").textContent = "Admin session active";
+      if (!driveAccessToken) byId("drive-account").textContent = "Connect Google Drive to upload APKs.";
       byId("editor").classList.remove("hidden");
       if (user.emailVerified) {
         byId("visitors").classList.remove("hidden");
@@ -234,27 +365,59 @@
         setStatus("Choose a non-empty .apk file.", true);
         return;
       }
+      if (!driveAccessToken) {
+        setStatus("Connect Google Drive before publishing.", true);
+        return;
+      }
       if (!window.confirm("Publish ScholarSync " + version + " as the latest download?")) return;
 
       const publishButton = byId("publish");
       publishButton.disabled = true;
       publishButton.textContent = "Uploading…";
       setStatus("Uploading the APK. Keep this page open.");
-      const filePath = "versions/" + version + "/scholarsync.apk";
-
       try {
-        const apkUpload = await bucket.upload(filePath, file, {
-          cacheControl: "31536000",
-          contentType: "application/vnd.android.package-archive",
-          upsert: false,
+        const folderId = await getDriveFolderId(user);
+        setStatus("Preparing Google Drive upload…");
+        const uploadSession = await fetch(
+          "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size",
+          {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + driveAccessToken,
+              "Content-Type": "application/json; charset=UTF-8",
+              "X-Upload-Content-Type": apkMimeType,
+              "X-Upload-Content-Length": String(file.size),
+            },
+            body: JSON.stringify({
+              name: "ScholarSync-" + version + ".apk",
+              mimeType: apkMimeType,
+              parents: [folderId],
+            }),
+          },
+        );
+        if (!uploadSession.ok) {
+          const error = await uploadSession.json().catch(() => ({}));
+          throw new Error(error.error?.message || "Google Drive could not start the upload (" + uploadSession.status + ").");
+        }
+        const sessionUrl = uploadSession.headers.get("Location");
+        if (!sessionUrl) throw new Error("Google Drive did not return an upload session. Check the Drive API setup.");
+
+        const uploadedFile = await uploadDriveFile(sessionUrl, file);
+        if (!uploadedFile.id) throw new Error("Google Drive finished the upload without returning a file ID.");
+        await driveRequest("/files/" + encodeURIComponent(uploadedFile.id) + "/permissions?fields=id", {
+          method: "POST",
+          body: { type: "anyone", role: "reader" },
         });
-        if (apkUpload.error) throw apkUpload.error;
+        const driveFile = await driveRequest("/files/" + encodeURIComponent(uploadedFile.id) + "?fields=id,size,webContentLink");
+        const downloadUrl = driveFile.webContentLink || "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(uploadedFile.id);
 
         const release = {
           version: version,
-          filePath: filePath,
+          driveFileId: uploadedFile.id,
+          driveFolderId: folderId,
+          downloadUrl: downloadUrl,
           fileName: "ScholarSync-" + version + ".apk",
-          sizeBytes: file.size,
+          sizeBytes: Number(driveFile.size) || file.size,
           publishedAt: new Date().toISOString(),
           adminMessage: adminMessage,
           isPreview: byId("preview").checked,
@@ -266,7 +429,7 @@
           upsert: true,
         });
         if (metadataUpload.error) {
-          throw new Error("APK uploaded, but the latest-version pointer could not be updated: " + metadataUpload.error.message);
+          throw new Error("APK is in Drive, but the latest release details could not be saved: " + metadataUpload.error.message);
         }
 
         setStatus("ScholarSync " + version + " is now the latest download.");

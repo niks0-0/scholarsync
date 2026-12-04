@@ -57,63 +57,6 @@
       </form>
     </dialog>
 
-    <section class="app-guide" aria-labelledby="guide-heading">
-      <div class="guide-divider" aria-hidden="true"></div>
-      <header class="guide-intro">
-        <div class="eyebrow">Get to know the app</div>
-        <h2 id="guide-heading">Your student routine, in one place.</h2>
-        <p>ScholarSync brings your academic profile, schedule, attendance, study resources and campus community together.</p>
-      </header>
-
-      <h3 class="guide-heading">How to get started</h3>
-      <ol class="guide-steps">
-        <li class="guide-step">
-          <span class="guide-step-number">Step 1</span>
-          <h4>Create or sign in</h4>
-          <p>Use email and password or Google. Email accounts continue through a verification step.</p>
-        </li>
-        <li class="guide-step">
-          <span class="guide-step-number">Step 2</span>
-          <h4>Set up your profile</h4>
-          <p>Choose your college, course, year and semester, then add your student details.</p>
-        </li>
-        <li class="guide-step">
-          <span class="guide-step-number">Step 3</span>
-          <h4>Make Home yours</h4>
-          <p>Add or upload your timetable, then follow attendance, events, resources and campus updates.</p>
-        </li>
-      </ol>
-
-      <h3 class="guide-heading">What you can do</h3>
-      <div class="guide-grid">
-        <article class="guide-card">
-          <h4>Attendance &amp; timetable</h4>
-          <p>See classes by day, mark attendance, and keep an eye on the displayed 75% target and bunks left.</p>
-        </article>
-        <article class="guide-card">
-          <h4>Calendar &amp; reminders</h4>
-          <p>Track exams, deadlines, holidays and campus events. Add personal schedule events with reminders.</p>
-        </article>
-        <article class="guide-card">
-          <h4>Study resources</h4>
-          <p>Search notes and shared materials, preview files, save bookmarks and download resources.</p>
-        </article>
-        <article class="guide-card">
-          <h4>Student lounges</h4>
-          <p>Join discussions for subjects, batches, clubs and projects. New lounge requests go to moderators for review.</p>
-        </article>
-        <article class="guide-card">
-          <h4>Smart insights &amp; leaderboard</h4>
-          <p>Explore offline attendance guidance and what-if questions, then follow points, ranks and badges.</p>
-        </article>
-        <article class="guide-card">
-          <h4>Profile &amp; notifications</h4>
-          <p>Keep your academic details current and filter updates for attendance, calendar, announcements and resources.</p>
-        </article>
-      </div>
-      <p class="guide-note">Campus teams also have a separate, access-controlled workspace for curriculum, student records, study-note review, moderation and announcements.</p>
-    </section>
-
     <section class="info-grid" aria-label="Installation information">
       <article class="info-card">
         <h2>Install on Android</h2>
@@ -127,7 +70,7 @@
   </main>
 
   <footer class="wrap footer">
-    ScholarSync direct downloads · <a href="https://github.com/niks0-0/scholarsync/releases" rel="noreferrer">Release history</a>
+    ScholarSync direct downloads · <a href="https://github.com/niks0-0/scholarsync" rel="noreferrer">Project repository</a>
   </footer>
 
   <script type="module">
@@ -163,18 +106,29 @@
         const response = await fetch(latestUrl + "?t=" + Date.now(), { cache: "no-store" });
         if (!response.ok) throw new Error("No published APK was found yet.");
         const release = await response.json();
-        if (
-          typeof release.version !== "string" ||
-          typeof release.filePath !== "string" ||
-          !release.filePath.startsWith("versions/") ||
-          !release.filePath.toLowerCase().endsWith(".apk")
-        ) {
+        if (typeof release.version !== "string") {
           throw new Error("The latest release information is incomplete.");
         }
 
-        const apkUrl = bucket.getPublicUrl(release.filePath).data.publicUrl;
-        const downloadUrl = new URL(apkUrl);
-        downloadUrl.searchParams.set("download", release.fileName || "ScholarSync.apk");
+        let downloadUrl;
+        if (typeof release.driveFileId === "string" && typeof release.downloadUrl === "string") {
+          downloadUrl = new URL(release.downloadUrl);
+          if (
+            downloadUrl.protocol !== "https:" ||
+            !["drive.google.com", "drive.usercontent.google.com"].includes(downloadUrl.hostname)
+          ) {
+            throw new Error("The latest release has an invalid Google Drive link.");
+          }
+        } else if (
+          typeof release.filePath === "string" &&
+          release.filePath.startsWith("versions/") &&
+          release.filePath.toLowerCase().endsWith(".apk")
+        ) {
+          downloadUrl = new URL(bucket.getPublicUrl(release.filePath).data.publicUrl);
+          downloadUrl.searchParams.set("download", release.fileName || "ScholarSync.apk");
+        } else {
+          throw new Error("The latest release information is incomplete.");
+        }
 
         byId("version").textContent = release.version;
         byId("published").textContent = release.publishedAt

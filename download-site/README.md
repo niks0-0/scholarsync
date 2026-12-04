@@ -1,20 +1,21 @@
 # ScholarSync APK download site
 
-This is a standalone static site. It does not change the Flutter app. GitHub Pages serves the site folder; the page reads the public latest.json object from Supabase Storage. Visitors enter an email before downloading; the site records that email, the requested APK version, and the request time.
+This is a standalone static site. It does not change the Flutter app. GitHub Pages serves the site folder; Supabase stores the public latest.json release details and visitor request log. The APK binary is uploaded to the admin's Google Drive. Visitors enter an email before downloading; the site records that email, the requested APK version, and the request time.
 
 ## One-time setup
 
 1. In Firebase Authentication, enable Google sign-in and add niks0-0.github.io to authorized domains.
-2. In Supabase, configure the Firebase third-party JWT integration used by ScholarSync. The Firebase ID token must be accepted as the authenticated role.
-3. Run setup.sql once in the Supabase SQL Editor. This creates a public download bucket and request log, allows visitors to submit email/version only, limits request viewing and APK uploads to nikmahant5@gmail.com, and gives visitors no read access to the request log. Never put a Supabase secret/service-role key in the site.
-4. In GitHub, open repository Settings → Pages and set the source to GitHub Actions. The workflow deploys the site folder on pushes to master, main, or `codex/apk-download-site-live`.
-5. After the first deployment, open the Pages URL followed by /ssadmin/ and sign in with nikmahant5@gmail.com.
+2. In the linked Google Cloud project, enable the Google Drive API. The admin page requests the limited `drive.file` permission through Google sign-in; sign in as nikmahant5@gmail.com and allow it. Never put a Google refresh token, service-account key, or client secret in the site.
+3. In Supabase, configure the Firebase third-party JWT integration used by ScholarSync. The Firebase ID token must be accepted as the authenticated role.
+4. Run setup.sql once in the Supabase SQL Editor. This creates the public release bucket and visitor request log, allows visitors to submit email/version only, limits request viewing and release metadata updates to nikmahant5@gmail.com, and gives visitors no read access to the request log. Never put a Supabase secret/service-role key in the site.
+5. In GitHub, open repository Settings → Pages and set the source to GitHub Actions. The workflow deploys the site folder on pushes to master, main, or `codex/apk-download-site-live`.
+6. Open the Pages URL followed by /ssadmin/, sign in with nikmahant5@gmail.com, and approve Google Drive access. On first publish, the site creates a `ScholarSync APK Releases` folder in that account's Drive.
 
-The browser Firebase and Supabase values in site/config.js are public client configuration. Access control is enforced by Supabase Storage policies in addition to the sign-in check in the page.
+The browser Firebase and Supabase values in site/config.js are public client configuration. Firebase sign-in restricts the publisher UI to nikmahant5@gmail.com; Supabase RLS restricts release metadata and visitor requests. APKs are shared with anyone who has the link so visitors can download them. That public link can be forwarded outside the website.
 
 ## Publishing an update
 
-Build a release APK, sign it with the same private release key used for previous releases, then sign in at the /ssadmin/ page. Enter a new version, choose the APK, add an optional message, and publish. The publish time is recorded automatically. The APK is stored at a versioned path first; latest.json is updated only after the APK upload succeeds.
+Build a release APK, sign it with the same private release key used for previous releases, then sign in at the /ssadmin/ page. Connect Google Drive if prompted, enter a new version, choose the APK, add an optional message, and publish. The site uploads the APK into `ScholarSync APK Releases`, gives it a public download link, then updates latest.json in Supabase. The publish time is recorded automatically.
 
 The secret-looking /ssadmin/ path is only for convenience; it is not the security boundary. Google sign-in and Supabase row/storage policies enforce the approved email. If Firebase reports the admin account as unverified, publishing sends its standard verification link; after opening it, return to the page and retry. Firebase treats verified Google Gmail accounts as verified, so it does not send a new verification link for every publish. Visitor emails are self-reported and are not verified.
 
