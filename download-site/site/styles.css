@@ -224,6 +224,7 @@ input[type="checkbox"] { width: auto; margin: 0 7px 0 0; vertical-align: middle;
 textarea { min-height: 112px; resize: vertical; }
 .help { color: #8991a7; font-size: 12px; font-weight: 450; line-height: 1.5; }
 .admin-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.admin-account-controls { display: grid; grid-template-columns: max-content max-content; align-items: center; gap: 12px; }
 .account { color: #b8bdd0; font-size: 13px; }
 .visitors-card { margin-top: 16px; padding: 22px; }
 .visitors-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -249,6 +250,7 @@ textarea { min-height: 112px; resize: vertical; }
   .info-grid { grid-template-columns: 1fr; }
   .topbar { padding: 16px 0; }
   .nav-link { font-size: 13px; }
+  .admin-account-controls { grid-template-columns: 1fr; justify-items: start; }
 }
 
 @media (prefers-reduced-motion: reduce) {
