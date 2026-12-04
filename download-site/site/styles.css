@@ -157,6 +157,30 @@ h1 { margin: 13px 0 14px; font-size: clamp(36px, 7vw, 62px); line-height: 1.04; 
 .status { min-height: 22px; margin-top: 15px; color: #aeb3c5; font-size: 13px; }
 .status.error { color: #ff9a9a; }
 
+.app-guide { max-width: 810px; margin: 54px auto 0; }
+.guide-divider {
+  height: 1px;
+  margin-bottom: 40px;
+  background: linear-gradient(90deg, transparent, rgba(139,123,255,.62), rgba(255,255,255,.14), transparent);
+}
+.guide-intro { max-width: 680px; margin: 0 auto 30px; text-align: center; }
+.guide-intro h2 { margin: 10px 0 12px; font-size: clamp(28px, 5vw, 40px); line-height: 1.12; letter-spacing: -.04em; }
+.guide-intro p { margin: 0; color: #aeb3c5; font-size: 15px; line-height: 1.7; }
+.guide-heading { margin: 34px 0 13px; font-size: 18px; letter-spacing: -.02em; }
+.guide-steps, .guide-grid { display: grid; gap: 12px; }
+.guide-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
+.guide-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.guide-step, .guide-card {
+  padding: 18px;
+  border: 1px solid rgba(255,255,255,.10);
+  border-radius: 17px;
+  background: rgba(255,255,255,.035);
+}
+.guide-step-number { display: block; margin-bottom: 12px; color: #a99cff; font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+.guide-step h4, .guide-card h4 { margin: 0 0 8px; font-size: 15px; }
+.guide-step p, .guide-card p { margin: 0; color: #aeb3c5; font-size: 13px; line-height: 1.65; }
+.guide-note { margin: 18px 0 0; color: #8991a7; font-size: 12px; line-height: 1.6; text-align: center; }
+
 .info-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; max-width: 810px; margin: 18px auto 0; }
 .info-card { padding: 20px; box-shadow: none; }
 .info-card h2 { margin: 0 0 8px; font-size: 15px; }
@@ -218,6 +242,7 @@ textarea { min-height: 112px; resize: vertical; }
   .qr-box { grid-template-columns: 112px 1fr; justify-items: start; text-align: left; }
   .qr-box img { width: 112px; height: 112px; }
   .qr-caption { max-width: 210px; }
+  .guide-steps, .guide-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 480px) {
