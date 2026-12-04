@@ -26,7 +26,7 @@ create index if not exists apk_download_requests_created_at_idx
 alter table public.apk_download_requests enable row level security;
 revoke all on public.apk_download_requests from public, anon, authenticated;
 grant insert (email, release_version) on public.apk_download_requests to anon, authenticated;
-grant select on public.apk_download_requests to authenticated;
+grant select on public.apk_download_requests to anon, authenticated;
 
 drop policy if exists scholarsync_download_request_submit on public.apk_download_requests;
 create policy scholarsync_download_request_submit
@@ -35,11 +35,12 @@ for insert
 to anon, authenticated
 with check (true);
 
+-- Firebase JWTs without the authenticated role claim may use anon; the verified-email checks still limit admin access.
 drop policy if exists scholarsync_download_request_admin_select on public.apk_download_requests;
 create policy scholarsync_download_request_admin_select
 on public.apk_download_requests
 for select
-to authenticated
+to anon, authenticated
 using (
   lower(coalesce(auth.jwt() ->> 'email', '')) = 'nikmahant5@gmail.com'
   and coalesce(auth.jwt() ->> 'email_verified', 'false') = 'true'
@@ -49,7 +50,7 @@ drop policy if exists scholarsync_apk_release_admin_select on storage.objects;
 create policy scholarsync_apk_release_admin_select
 on storage.objects
 for select
-to authenticated
+to anon, authenticated
 using (
   bucket_id = 'scholarsync-apk-releases'
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'nikmahant5@gmail.com'
@@ -60,7 +61,7 @@ drop policy if exists scholarsync_apk_release_admin_insert on storage.objects;
 create policy scholarsync_apk_release_admin_insert
 on storage.objects
 for insert
-to authenticated
+to anon, authenticated
 with check (
   bucket_id = 'scholarsync-apk-releases'
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'nikmahant5@gmail.com'
@@ -71,7 +72,7 @@ drop policy if exists scholarsync_apk_release_admin_update on storage.objects;
 create policy scholarsync_apk_release_admin_update
 on storage.objects
 for update
-to authenticated
+to anon, authenticated
 using (
   bucket_id = 'scholarsync-apk-releases'
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'nikmahant5@gmail.com'
@@ -82,3 +83,4 @@ with check (
   and lower(coalesce(auth.jwt() ->> 'email', '')) = 'nikmahant5@gmail.com'
   and coalesce(auth.jwt() ->> 'email_verified', 'false') = 'true'
 );
+
