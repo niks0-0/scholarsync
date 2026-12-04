@@ -185,6 +185,12 @@ h1 { margin: 13px 0 14px; font-size: clamp(36px, 7vw, 62px); line-height: 1.04; 
 .info-card { padding: 20px; box-shadow: none; }
 .info-card h2 { margin: 0 0 8px; font-size: 15px; }
 .info-card p { margin: 0; color: #aeb3c5; font-size: 13px; line-height: 1.65; }
+.guide-section { margin: 48px auto 0; padding-top: 36px; border-top: 1px solid rgba(255,255,255,.10); }
+.guide-heading { max-width: 680px; margin: 0 auto 20px; text-align: center; }
+.guide-heading h2 { margin: 8px 0 10px; font-size: clamp(24px, 4vw, 32px); letter-spacing: -.03em; }
+.guide-heading p { margin: 0; color: #aeb3c5; font-size: 14px; line-height: 1.65; }
+.guide-card { min-height: 142px; }
+.guide-step { margin-bottom: 10px; color: #a99bff; font-size: 11px; font-weight: 800; letter-spacing: .08em; }
 .footer { padding: 28px 0; color: #737b91; font-size: 12px; text-align: center; }
 .footer a { color: #a6a0dc; }
 
