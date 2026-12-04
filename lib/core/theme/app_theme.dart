@@ -64,7 +64,7 @@ abstract final class AppTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
           foregroundColor: AppColors.textOnPrimary,
-          minimumSize: const Size(double.infinity, AppDimensions.buttonHeightMd),
+          minimumSize: const Size(64, AppDimensions.buttonHeightMd),
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.all(
               Radius.circular(AppDimensions.radiusMd),
@@ -83,7 +83,7 @@ abstract final class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: textPrimary,
-          minimumSize: const Size(double.infinity, AppDimensions.buttonHeightMd),
+          minimumSize: const Size(64, AppDimensions.buttonHeightMd),
           side: BorderSide(color: borderColor, width: AppDimensions.buttonBorderWidth),
           shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.all(
@@ -222,7 +222,6 @@ abstract final class AppTheme {
       floatingActionButtonTheme: const FloatingActionButtonThemeData(
         backgroundColor: AppColors.primary,
         foregroundColor: AppColors.textOnPrimary,
-        shape: CircleBorder(),
         elevation: AppDimensions.elevationMd,
       ),
 

@@ -1,4 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../leaderboard/data/repositories/leaderboard_repository.dart';
+import '../../leaderboard/domain/models/leaderboard_models.dart';
+import '../../leaderboard/domain/services/points_engine.dart';
 import '../data/repositories/mock_dashboard_repository.dart';
 import '../domain/models/assignment_summary.dart';
 import '../domain/models/attendance_summary.dart';
@@ -236,8 +241,42 @@ class DashboardProvider extends ChangeNotifier {
         return a;
       }).toList();
       notifyListeners();
+      if (isCompleted && firebaseUid.isNotEmpty) {
+        SupabaseLeaderboardRepository().awardPoints(
+          uid: firebaseUid,
+          action: PointActionType.assignmentSubmitted,
+          category: LeaderboardType.productivity,
+          idempotencyKey: 'assign_${assignmentId}_$firebaseUid',
+        );
+      }
     } catch (e) {
       debugPrint('Failed to toggle assignment completion: $e');
+    }
+  }
+
+  Future<void> addAssignment({
+    required String firebaseUid,
+    required String title,
+    required String subject,
+  }) async {
+    final newTask = AssignmentSummary(
+      id: 'task_${DateTime.now().millisecondsSinceEpoch}',
+      title: title.trim(),
+      subject: subject.trim().isEmpty ? 'General' : subject.trim(),
+      dueDate: DateTime.now().add(const Duration(days: 2)),
+      priority: AssignmentPriority.medium,
+      status: AssignmentStatus.upcoming,
+    );
+    _assignments = [newTask, ..._assignments];
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'scholarsync_assignments_$firebaseUid',
+        jsonEncode(_assignments.map((a) => a.toJson()).toList()),
+      );
+    } catch (e) {
+      debugPrint('Failed to save assignment: $e');
     }
   }
 }

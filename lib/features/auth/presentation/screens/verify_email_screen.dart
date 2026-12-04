@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../../../core/config/app_config_provider.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/constants/app_strings.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -326,33 +327,35 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen>
                             onPressed: _cooldownSeconds > 0 || _resending ? null : _resend,
                           ),
 
-                          const SizedBox(height: 8),
+                          if (!context.watch<AppConfigProvider>().requireEmailVerification) ...[
+                            const SizedBox(height: 8),
 
-                          // ── Testing Bypass ──
-                          TextButton(
-                            onPressed: () {
-                              final profile = context.read<ProfileProvider>().profile;
-                              final cleanEmail = auth.currentUser?.email?.toLowerCase().trim() ?? '';
-                              final isKnownAdmin = cleanEmail == 'admin@scholarsync.com' ||
-                                  cleanEmail == 'admin' ||
-                                  cleanEmail.startsWith('admin@') ||
-                                  cleanEmail.contains('admin');
-                              final isAdmin = isKnownAdmin || (profile?.role.isAdmin ?? false);
-                              if (isAdmin) {
-                                context.go('/admin');
-                              } else {
-                                context.go('/onboarding');
-                              }
-                            },
-                            child: Text(
-                              'Skip for Testing (Demo Mode)',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.white.withValues(alpha: 0.35),
-                                decoration: TextDecoration.underline,
+                            // ── Testing Bypass ──
+                            TextButton(
+                              onPressed: () {
+                                final profile = context.read<ProfileProvider>().profile;
+                                final cleanEmail = auth.currentUser?.email?.toLowerCase().trim() ?? '';
+                                final isKnownAdmin = cleanEmail == 'admin@scholarsync.com' ||
+                                    cleanEmail == 'admin' ||
+                                    cleanEmail.startsWith('admin@') ||
+                                    cleanEmail.contains('admin');
+                                final isAdmin = isKnownAdmin || (profile?.role.isAdmin ?? false);
+                                if (isAdmin) {
+                                  context.go('/admin');
+                                } else {
+                                  context.go('/onboarding');
+                                }
+                              },
+                              child: Text(
+                                'Skip for Testing (Demo Mode)',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: Colors.white.withValues(alpha: 0.35),
+                                  decoration: TextDecoration.underline,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
                       ),
                     ),
@@ -362,7 +365,10 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen>
                     // ── Return Action ──────────────────────────────────────
                     AppTextButton(
                       label: AppStrings.verifyEmailChange,
-                      onPressed: () => context.go('/login'),
+                      onPressed: () async {
+                        await context.read<AuthProvider>().signOut();
+                        if (context.mounted) context.go('/login');
+                      },
                       icon: Icons.arrow_back_rounded,
                     ),
                   ],

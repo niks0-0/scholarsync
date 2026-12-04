@@ -1,6 +1,10 @@
 import 'dart:io';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../../admin/domain/models/study_note.dart';
+import '../../leaderboard/data/repositories/leaderboard_repository.dart';
+import '../../leaderboard/domain/models/leaderboard_models.dart';
+import '../../leaderboard/domain/services/points_engine.dart';
 import '../data/repositories/supabase_resources_repository.dart';
 
 class ResourcesProvider extends ChangeNotifier {
@@ -39,12 +43,18 @@ class ResourcesProvider extends ChangeNotifier {
     required String userId,
     required String attachmentId,
     String? subjectId,
+    String? title,
+    String? filePath,
+    String? roomId,
   }) async {
     try {
       await _repository.saveResourceBookmark(
         userId: userId,
         attachmentId: attachmentId,
         subjectId: subjectId,
+        title: title,
+        filePath: filePath,
+        roomId: roomId,
       );
       _savedResources = await _repository.fetchSavedResources(userId);
       notifyListeners();
@@ -78,11 +88,23 @@ class ResourcesProvider extends ChangeNotifier {
     required String fileName,
     required String subjectId,
   }) async {
-    return await _repository.uploadStudyDocument(
+    final url = await _repository.uploadStudyDocument(
       file: file,
       fileName: fileName,
       subjectId: subjectId,
     );
+    if (url != null) {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid != null && uid.isNotEmpty) {
+        SupabaseLeaderboardRepository().awardPoints(
+          uid: uid,
+          action: PointActionType.notesUploaded,
+          category: LeaderboardType.notes,
+          idempotencyKey: 'note_up_${uid}_${subjectId}_${fileName.hashCode}',
+        );
+      }
+    }
+    return url;
   }
 
   Future<void> recordDownload({

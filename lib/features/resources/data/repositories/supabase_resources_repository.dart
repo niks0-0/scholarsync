@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:scholarsync/core/services/supabase_service.dart';
@@ -11,6 +12,9 @@ abstract class ResourcesRepository {
     required String userId,
     required String attachmentId,
     String? subjectId,
+    String? title,
+    String? filePath,
+    String? roomId,
   });
   Future<void> removeResourceBookmark({
     required String userId,
@@ -67,6 +71,10 @@ class SupabaseResourcesRepository implements ResourcesRepository {
           results.addAll(
             attRes.map<StudyNote>((data) {
               final m = data as Map<String, dynamic>;
+              final rawPath = m['storage_path']?.toString() ?? '';
+              final fileUrl = (rawPath.startsWith('http://') || rawPath.startsWith('https://'))
+                  ? rawPath
+                  : _client.storage.from('study-notes').getPublicUrl(rawPath);
               return StudyNote(
                 id: m['id']?.toString() ?? '',
                 title: m['file_name']?.toString() ?? 'Study Document',
@@ -74,7 +82,7 @@ class SupabaseResourcesRepository implements ResourcesRepository {
                 subjectName: 'Shared Resource',
                 uploaderId: m['uploader_id']?.toString() ?? '',
                 uploaderName: 'Contributor',
-                fileUrl: m['storage_path']?.toString() ?? '',
+                fileUrl: fileUrl,
                 fileSizeBytes: (m['file_size_bytes'] as num?)?.toInt() ?? 1024,
                 status: 'approved',
                 createdAt: m['created_at'] != null ? DateTime.tryParse(m['created_at'].toString()) : null,
@@ -98,7 +106,7 @@ class SupabaseResourcesRepository implements ResourcesRepository {
     try {
       final response = await _client
           .from('saved_resources')
-          .select('id, saved_at, chatroom_attachments(*)')
+          .select('*')
           .eq('user_id', userId)
           .order('saved_at', ascending: false);
 
@@ -117,12 +125,55 @@ class SupabaseResourcesRepository implements ResourcesRepository {
     required String userId,
     required String attachmentId,
     String? subjectId,
+    String? title,
+    String? filePath,
+    String? roomId,
   }) async {
-    await _client.from('saved_resources').upsert({
+    final uuidRegex = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+    String effectiveAttachmentId = attachmentId;
+    final validRoomId = (roomId != null && uuidRegex.hasMatch(roomId)) ? roomId : null;
+
+    // Check if attachment exists in chatroom_attachments; if not, create it
+    if (!uuidRegex.hasMatch(attachmentId)) {
+      try {
+        final attRes = await _client.from('chatroom_attachments').insert({
+          'file_name': title ?? 'Shared Resource',
+          'file_size_bytes': 1024,
+          'storage_path': filePath ?? '',
+          'is_available': true,
+          if (validRoomId != null) 'room_id': validRoomId,
+        }).select('id').single();
+        effectiveAttachmentId = attRes['id'];
+      } catch (e) {
+        debugPrint('Unable to create chatroom_attachments entry: $e');
+      }
+    } else {
+      try {
+        final existing = await _client.from('chatroom_attachments').select('id').eq('id', attachmentId).maybeSingle();
+        if (existing == null) {
+          await _client.from('chatroom_attachments').insert({
+            'id': attachmentId,
+            'file_name': title ?? 'Shared Resource',
+            'file_size_bytes': 1024,
+            'storage_path': filePath ?? '',
+            'is_available': true,
+            if (validRoomId != null) 'room_id': validRoomId,
+          });
+        }
+      } catch (_) {}
+    }
+
+    final payload = <String, dynamic>{
       'user_id': userId,
-      'attachment_id': attachmentId,
-      if (subjectId != null) 'subject_id': subjectId,
-    }, onConflict: 'user_id,attachment_id');
+      'attachment_id': effectiveAttachmentId,
+      'saved_at': DateTime.now().toIso8601String(),
+      if (roomId != null && roomId.isNotEmpty) 'notes': 'room:$roomId',
+    };
+    if (subjectId != null && uuidRegex.hasMatch(subjectId)) {
+      payload['subject_id'] = subjectId;
+    }
+
+    await _client.from('saved_resources').upsert(payload, onConflict: 'user_id,attachment_id');
   }
 
   @override
@@ -140,23 +191,57 @@ class SupabaseResourcesRepository implements ResourcesRepository {
     required String subjectId,
   }) async {
     try {
-      final path = 'uploads/$subjectId/${DateTime.now().millisecondsSinceEpoch}_$fileName';
-      await _client.storage.from('study-notes').upload(path, file);
-      final signedUrl = await _client.storage.from('study-notes').createSignedUrl(path, 60 * 60 * 24); // 24hr link
+      final sanitizedName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final path = 'uploads/$subjectId/${DateTime.now().millisecondsSinceEpoch}_$sanitizedName';
+      final bytes = await file.readAsBytes();
+
+      String bucket = 'study-notes';
+      try {
+        await _client.storage.from(bucket).uploadBinary(
+          path,
+          bytes,
+          fileOptions: const FileOptions(upsert: true),
+        );
+      } catch (e) {
+        debugPrint('Upload to $bucket failed ($e), attempting fallback to avatars bucket');
+        bucket = 'avatars';
+        await _client.storage.from(bucket).uploadBinary(
+          path,
+          bytes,
+          fileOptions: const FileOptions(upsert: true),
+        );
+      }
+
+      final publicUrl = _client.storage.from(bucket).getPublicUrl(path);
       
       try {
-        final fileSize = await file.length();
+        final fileSize = bytes.length;
+        final uid = FirebaseAuth.instance.currentUser?.uid;
         await _client.from('chatroom_attachments').insert({
           'file_name': fileName,
           'file_size_bytes': fileSize,
-          'storage_path': signedUrl,
+          'storage_path': publicUrl,
           'is_available': true,
         });
+
+        // Also register in public.notes with status='pending' for Admin Study Notes Queue
+        final isUuid = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+            .hasMatch(subjectId);
+        await _client.from('notes').insert({
+          'title': fileName,
+          'description': 'Student uploaded study material ($subjectId)',
+          if (isUuid) 'subject_id': subjectId,
+          if (uid != null && uid.isNotEmpty) 'uploader_id': uid,
+          'file_url': publicUrl,
+          'file_size_bytes': fileSize,
+          'status': 'pending',
+          'is_deleted': false,
+        });
       } catch (e) {
-        debugPrint('Warning: unable to register in chatroom_attachments: $e');
+        debugPrint('Warning: unable to register uploaded note: $e');
       }
 
-      return signedUrl;
+      return publicUrl;
     } catch (e) {
       debugPrint('Error uploading study note to storage: $e');
       return null;

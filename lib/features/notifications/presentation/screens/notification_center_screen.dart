@@ -16,15 +16,36 @@ class NotificationCenterScreen extends StatefulWidget {
 class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   String _selectedCategory = 'All';
 
-  final categories = ['All', 'Assignments', 'Attendance', 'Calendar', 'Community', 'Announcements', 'System'];
+  static const List<String> _studentCategories = [
+    'All',
+    'Alerts',
+    'Information',
+    'Attendance',
+    'Calendar',
+    'Announcements',
+    'Resources',
+  ];
+
+  static const List<String> _adminCategories = [
+    'All',
+    'Alerts',
+    'Registrations',
+    'Notes',
+    'Moderation',
+  ];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final user = context.read<AuthProvider>().currentUser;
-      if (user != null) {
-        context.read<NotificationProvider>().loadNotifications(user.uid);
+      final notif = context.read<NotificationProvider>();
+      final cleanEmail = (user?.email ?? '').trim().toLowerCase();
+      final isAdmin = cleanEmail.startsWith('admin@') || cleanEmail.contains('admin');
+      if (isAdmin) {
+        notif.loadAdminNotifications();
+      } else if (user != null) {
+        notif.loadNotifications(user.uid);
       }
     });
   }
@@ -74,7 +95,11 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
-                  children: categories.map((cat) {
+                  children: (() {
+                    final email = (context.read<AuthProvider>().currentUser?.email ?? '').trim().toLowerCase();
+                    final isAdmin = email.startsWith('admin@') || email.contains('admin');
+                    return isAdmin ? _adminCategories : _studentCategories;
+                  })().map((cat) {
                     final isSelected = _selectedCategory == cat;
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
@@ -94,10 +119,19 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
 
               const SizedBox(height: AppDimensions.spacingLg),
 
-              // Sample Grouped Notifications
+              // Filtered Notifications (Alerts vs Information)
               Expanded(
-                child: notifProvider.notifications.isEmpty
-                    ? Center(
+                child: Builder(
+                  builder: (context) {
+                    final filtered = notifProvider.notifications.where((item) {
+                      if (_selectedCategory == 'All') return true;
+                      if (_selectedCategory == 'Alerts') return item.isAlert;
+                      if (_selectedCategory == 'Information') return !item.isAlert;
+                      return item.category.toLowerCase() == _selectedCategory.toLowerCase();
+                    }).toList();
+
+                    if (filtered.isEmpty) {
+                      return Center(
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
@@ -112,57 +146,116 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'No new notifications right now.',
+                              'No notifications in $_selectedCategory right now.',
                               style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                             ),
                           ],
                         ),
-                      )
-                    : ListView.separated(
-                        itemCount: notifProvider.notifications.length,
-                        separatorBuilder: (context, index) => const SizedBox(height: 10),
-                        itemBuilder: (context, index) {
-                          final item = notifProvider.notifications[index];
-                          return Container(
-                            padding: const EdgeInsets.all(AppDimensions.spacingMd),
-                            decoration: BoxDecoration(
-                              color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                              borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
-                              border: Border.all(color: colorScheme.outline.withValues(alpha: 0.3)),
+                      );
+                    }
+
+                    return ListView.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (context, index) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final item = filtered[index];
+                        final isAlert = item.isAlert;
+                        final accent = isAlert ? AppColors.error : AppColors.primary;
+                        final badgeLabel = isAlert ? 'ALERT' : 'INFO';
+                        final timeStr =
+                            '${item.timestamp.hour.toString().padLeft(2, '0')}:${item.timestamp.minute.toString().padLeft(2, '0')}';
+
+                        return Container(
+                          padding: const EdgeInsets.all(AppDimensions.spacingMd),
+                          decoration: BoxDecoration(
+                            color: isAlert
+                                ? AppColors.error.withValues(alpha: 0.08)
+                                : colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                            borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
+                            border: Border.all(
+                              color: isAlert
+                                  ? AppColors.error.withValues(alpha: 0.45)
+                                  : AppColors.primary.withValues(alpha: 0.25),
+                              width: isAlert ? 1.4 : 1,
                             ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const CircleAvatar(
-                                  radius: 18,
-                                  backgroundColor: AppColors.primary,
-                                  child: Icon(Icons.notifications_active_rounded, color: Colors.white, size: 18),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              CircleAvatar(
+                                radius: 18,
+                                backgroundColor: accent.withValues(alpha: 0.18),
+                                child: Icon(
+                                  isAlert ? Icons.warning_amber_rounded : Icons.info_outline_rounded,
+                                  color: accent,
+                                  size: 20,
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.title,
-                                        style: textTheme.titleSmall?.copyWith(
-                                          fontWeight: FontWeight.bold,
-                                          color: colorScheme.onSurface,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: accent.withValues(alpha: 0.18),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            badgeLabel,
+                                            style: TextStyle(
+                                              color: accent,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
                                         ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          item.category.toUpperCase(),
+                                          style: textTheme.labelSmall?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                            fontSize: 10,
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        Text(
+                                          timeStr,
+                                          style: textTheme.labelSmall?.copyWith(
+                                            color: colorScheme.onSurfaceVariant,
+                                            fontSize: 10,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      item.title,
+                                      style: textTheme.titleSmall?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                        color: colorScheme.onSurface,
                                       ),
+                                    ),
+                                    if (item.body.isNotEmpty) ...[
                                       const SizedBox(height: 2),
                                       Text(
                                         item.body,
                                         style: textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                                       ),
                                     ],
-                                  ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
               ),
             ],
           ),

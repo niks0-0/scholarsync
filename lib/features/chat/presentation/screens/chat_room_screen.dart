@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -8,9 +10,10 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/utils/uuid_helper.dart';
 import '../../../admin/domain/models/chat_room.dart';
 import '../../../admin/domain/models/chat_message.dart';
-import '../../../admin/presentation/admin_provider.dart';
 import '../../../auth/auth_provider.dart';
 import '../../../profile/presentation/profile_provider.dart';
+import 'package:scholarsync/core/widgets/in_app_image_viewer.dart';
+import '../../../../core/utils/url_launcher_helper.dart';
 import 'package:scholarsync/features/resources/presentation/resources_provider.dart';
 import '../chat_provider.dart';
 
@@ -35,21 +38,145 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _isUploadingAttachment = false;
   DateTime? _lastSendTime;
 
-  Future<void> _pickAndUploadAttachment() async {
+  void _showAttachmentPickerSheet() {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: isDark ? const Color(0xFF1F2C34) : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(context).padding.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Share to Lounge',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: isDark ? const Color(0xFFE9EDEF) : const Color(0xFF111B21),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceAround,
+                children: [
+                  _buildAttachmentOption(
+                    icon: Icons.picture_as_pdf_rounded,
+                    color: const Color(0xFFEF4444),
+                    label: 'Document\n(PDF/Docs)',
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _pickDocument();
+                    },
+                  ),
+                  _buildAttachmentOption(
+                    icon: Icons.photo_library_rounded,
+                    color: const Color(0xFF8B5CF6),
+                    label: 'Gallery\n(Photos)',
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _pickImage(ImageSource.gallery);
+                    },
+                  ),
+                  _buildAttachmentOption(
+                    icon: Icons.camera_alt_rounded,
+                    color: const Color(0xFFEC4899),
+                    label: 'Camera\n(Instant)',
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _pickImage(ImageSource.camera);
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildAttachmentOption({
+    required IconData icon,
+    required Color color,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.15),
+                shape: BoxShape.circle,
+                border: Border.all(color: color.withValues(alpha: 0.3)),
+              ),
+              child: Icon(icon, color: color, size: 26),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(source: source, imageQuality: 85);
+      if (picked != null) {
+        await _uploadAndSendFile(File(picked.path), picked.name);
+      }
+    } catch (e) {
+      debugPrint('Error picking image: $e');
+    }
+  }
+
+  Future<void> _pickDocument() async {
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt'],
+      );
+      if (files.isNotEmpty && files.first.path != null) {
+        final path = files.first.path!;
+        final name = files.first.name;
+        await _uploadAndSendFile(File(path), name);
+      }
+    } catch (e) {
+      debugPrint('Error picking document: $e');
+    }
+  }
+
+  Future<void> _uploadAndSendFile(File file, String fileName) async {
     final user = context.read<AuthProvider>().currentUser;
     if (user == null) return;
 
     try {
-      final picker = ImagePicker();
-      final pickedFile = await picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
-      );
-      if (pickedFile == null) return;
-
       setState(() => _isUploadingAttachment = true);
-      final file = File(pickedFile.path);
-      final fileName = pickedFile.name;
       final subjectId = widget.room.subjectId ?? 'general';
 
       final resourcesProvider = context.read<ResourcesProvider>();
@@ -71,7 +198,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Failed to upload attachment. Please try again.'),
+              content: Text('Failed to upload file. Please try again.'),
               backgroundColor: AppColors.error,
             ),
           );
@@ -93,6 +220,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
+  ChatProvider? _chatProvider;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _chatProvider = context.read<ChatProvider>();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -107,7 +242,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   void dispose() {
     _messageController.dispose();
     _scrollController.dispose();
-    context.read<ChatProvider>().leaveCurrentRoom();
+    _chatProvider?.leaveCurrentRoom();
     super.dispose();
   }
 
@@ -193,18 +328,207 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     }
   }
 
-  void _openReactionPicker(ChatMessage message) {
+  void _showMessageActionsMenu(ChatMessage message) {
     final profileProvider = context.read<ProfileProvider>();
     final currentUserId = profileProvider.profile?.id ??
         context.read<AuthProvider>().currentUser?.uid ??
         'anonymous';
-    const reactions = ['👍', '❤️', '💡', '🔥', '👏', '🚀'];
+    final isMe = message.senderId == currentUserId;
+    const quickReactions = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
     showModalBottomSheet(
       context: context,
-      backgroundColor: const Color(0xFF141418),
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final theme = Theme.of(context);
+        final isDark = theme.brightness == Brightness.dark;
+
+        return Material(
+          color: isDark ? const Color(0xFF1F2C34) : Colors.white,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: 16,
+              right: 16,
+              top: 14,
+              bottom: MediaQuery.of(context).padding.bottom + 16,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Handle bar
+                Container(
+                  width: 36,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  decoration: BoxDecoration(
+                    color: isDark ? const Color(0xFF3F4E56) : const Color(0xFFD1D7DB),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+
+              // WhatsApp-style Floating Reactions Bar
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF111B21) : const Color(0xFFF0F2F5),
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(
+                    color: isDark ? const Color(0xFF2A3942) : const Color(0xFFE9EDEF),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    ...quickReactions.map((emoji) {
+                      final hasReacted = message.userReaction == emoji;
+                      return InkWell(
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          context.read<ChatProvider>().toggleReaction(
+                                messageId: message.id,
+                                userId: currentUserId,
+                                reactionType: emoji,
+                              );
+                        },
+                        borderRadius: BorderRadius.circular(24),
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: hasReacted
+                                ? const Color(0xFF00A884).withValues(alpha: 0.25)
+                                : Colors.transparent,
+                          ),
+                          child: Text(
+                            emoji,
+                            style: const TextStyle(fontSize: 24),
+                          ),
+                        ),
+                      );
+                    }),
+                    // Extra emoji (+) button
+                    InkWell(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _openFullEmojiPicker(message);
+                      },
+                      borderRadius: BorderRadius.circular(24),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isDark ? const Color(0xFF202C33) : const Color(0xFFE9EDEF),
+                        ),
+                        child: Icon(
+                          Icons.add_rounded,
+                          size: 20,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // Action List
+              ListTile(
+                leading: const Icon(Icons.reply_rounded, color: Color(0xFF00A884)),
+                title: const Text('Reply'),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  setState(() => _replyingTo = message);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.bookmark_add_outlined, color: Color(0xFF38BDF8)),
+                title: const Text('Save to Academic Resources'),
+                subtitle: const Text('Directly accessible in your Resources tab', style: TextStyle(fontSize: 11)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final user = context.read<AuthProvider>().currentUser;
+                  if (user == null) return;
+                  final title = message.content.contains('📎 [Attachment:')
+                      ? (RegExp(r'📎 \[Attachment: ([^\]]+)\]').firstMatch(message.content)?.group(1) ?? 'Attachment')
+                      : (message.content.length > 50 ? '${message.content.substring(0, 50)}...' : message.content);
+                  final fileUrl = RegExp(r'📎 \[Attachment: [^\]]+\]\(([^)]+)\)').firstMatch(message.content)?.group(1);
+                  final ok = await context.read<ResourcesProvider>().bookmarkResource(
+                        userId: user.uid,
+                        attachmentId: message.id,
+                        subjectId: widget.room.subjectId,
+                        title: title,
+                        filePath: fileUrl,
+                        roomId: widget.room.id,
+                      );
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(ok
+                            ? 'Saved to Academic Resources!'
+                            : 'Failed to bookmark resource.'),
+                        backgroundColor: ok ? AppColors.success : AppColors.error,
+                      ),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.copy_rounded),
+                title: const Text('Copy Text'),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Clipboard.setData(ClipboardData(text: message.content));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Message copied to clipboard'),
+                      duration: Duration(seconds: 1),
+                    ),
+                  );
+                },
+              ),
+              if (!isMe)
+                ListTile(
+                  leading: const Icon(Icons.flag_outlined, color: AppColors.warning),
+                  title: const Text('Report Message'),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openReportDialog(message);
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  }
+
+  void _openFullEmojiPicker(ChatMessage message) {
+    final profileProvider = context.read<ProfileProvider>();
+    final currentUserId = profileProvider.profile?.id ??
+        context.read<AuthProvider>().currentUser?.uid ??
+        'anonymous';
+    const allEmojis = [
+      '👍', '👎', '❤️', '🔥', '👏', '🎉',
+      '💡', '🚀', '💯', '😂', '😮', '😢',
+      '🙏', '✨', '🤔', '🙌', '👀', '🎯',
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1F2C34),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppDimensions.radiusLg)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
@@ -213,34 +537,34 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Add Reaction',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white),
+              'React with Emoji',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Colors.white),
             ),
             const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: reactions.map((emoji) {
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: allEmojis.map((emoji) {
                 return InkWell(
-                  onTap: () async {
+                  onTap: () {
                     Navigator.pop(ctx);
-                    await context.read<AdminProvider>().toggleMessageReaction(
-                          message.id,
-                          currentUserId,
-                          emoji,
+                    context.read<ChatProvider>().toggleReaction(
+                          messageId: message.id,
+                          userId: currentUserId,
+                          reactionType: emoji,
                         );
-                    if (mounted) {
-                      context.read<AdminProvider>().loadRoomMessages(widget.room.id);
-                    }
                   },
-                  borderRadius: BorderRadius.circular(30),
+                  borderRadius: BorderRadius.circular(24),
                   child: Container(
-                    padding: const EdgeInsets.all(10),
+                    width: 48,
+                    height: 48,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: const Color(0xFF202028),
+                      color: const Color(0xFF111B21),
                       shape: BoxShape.circle,
-                      border: Border.all(color: const Color(0xFF27272A)),
+                      border: Border.all(color: const Color(0xFF2A3942)),
                     ),
-                    child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                    child: Text(emoji, style: const TextStyle(fontSize: 24)),
                   ),
                 );
               }).toList(),
@@ -377,10 +701,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final messages = chat.messages;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF090A0E),
+      backgroundColor: const Color(0xFF0B141B),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0F1218),
-        elevation: 0,
+        backgroundColor: const Color(0xFF1F2C34),
+        elevation: 1,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
           onPressed: () => Navigator.pop(context),
@@ -559,74 +883,85 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               ),
             ),
 
-          // Message Input Bar
+          // WhatsApp-style Message Input Bar
           Container(
             padding: EdgeInsets.only(
-              left: 14,
-              right: 14,
-              top: 10,
-              bottom: MediaQuery.of(context).padding.bottom + 10,
+              left: 8,
+              right: 8,
+              top: 8,
+              bottom: MediaQuery.of(context).padding.bottom + 8,
             ),
-            decoration: const BoxDecoration(
-              color: Color(0xFF0F1218),
-              border: Border(top: BorderSide(color: Color(0xFF1E2028))),
-            ),
+            color: const Color(0xFF0B141B),
             child: Row(
               children: [
-                IconButton(
-                  tooltip: 'Share Study Resource',
-                  icon: _isUploadingAttachment
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
-                        )
-                      : const Icon(Icons.attach_file_rounded, color: Colors.white70),
-                  onPressed: (!isLocked && !isStudentSuspended && isVerified && !_isUploadingAttachment)
-                      ? _pickAndUploadAttachment
-                      : null,
-                ),
                 Expanded(
-                  child: TextField(
-                    controller: _messageController,
-                    enabled: !isLocked && !isStudentSuspended && isVerified,
-                    style: const TextStyle(color: Colors.white, fontSize: 14),
-                    decoration: InputDecoration(
-                      hintText: !isVerified
-                          ? 'Read-Only Preview • ID Verification Pending'
-                          : (isLocked
-                              ? 'Channel is in read-only mode'
-                              : (isStudentSuspended ? 'Account is restricted' : 'Type a message...')),
-                      hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.3)),
-                      filled: true,
-                      fillColor: const Color(0xFF181A22),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppDimensions.radiusXl),
-                        borderSide: BorderSide.none,
-                      ),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1F2C34),
+                      borderRadius: BorderRadius.circular(24),
                     ),
-                    maxLines: null,
-                    onSubmitted: (_) => _sendMessage(),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Share Study Resource',
+                          icon: _isUploadingAttachment
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF00A884)),
+                                )
+                              : const Icon(Icons.attach_file_rounded, color: Color(0xFF8696A0), size: 22),
+                          onPressed: (!isLocked && !isStudentSuspended && isVerified && !_isUploadingAttachment)
+                              ? _showAttachmentPickerSheet
+                              : null,
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: _messageController,
+                            enabled: !isLocked && !isStudentSuspended && isVerified,
+                            style: const TextStyle(color: Color(0xFFE9EDEF), fontSize: 15),
+                            decoration: InputDecoration(
+                              hintText: !isVerified
+                                  ? 'ID Verification Pending'
+                                  : (isLocked
+                                      ? 'Channel is read-only'
+                                      : (isStudentSuspended ? 'Account restricted' : 'Message')),
+                              hintStyle: const TextStyle(color: Color(0xFF8696A0), fontSize: 14),
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+                            ),
+                            maxLines: null,
+                            onSubmitted: (_) => _sendMessage(),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  icon: !isVerified
-                      ? const Icon(Icons.lock_outline_rounded, size: 18, color: Colors.white38)
-                      : (_isSending
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black),
-                            )
-                          : const Icon(Icons.send_rounded, size: 18, color: Colors.black)),
-                  style: IconButton.styleFrom(
-                    backgroundColor: (!isLocked && !isStudentSuspended && isVerified)
-                        ? AppColors.primary
-                        : Colors.white.withValues(alpha: 0.2),
+                const SizedBox(width: 6),
+                // WhatsApp circular send button
+                GestureDetector(
+                  onTap: (!isLocked && !isStudentSuspended && isVerified) ? _sendMessage : null,
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: (!isLocked && !isStudentSuspended && isVerified)
+                          ? const Color(0xFF00A884)
+                          : const Color(0xFF202C33),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: !isVerified
+                        ? const Icon(Icons.lock_outline_rounded, size: 20, color: Colors.white38)
+                        : (_isSending
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                              )
+                            : const Icon(Icons.send_rounded, size: 20, color: Colors.white)),
                   ),
-                  onPressed: (!isLocked && !isStudentSuspended && isVerified) ? _sendMessage : null,
                 ),
               ],
             ),
@@ -637,141 +972,425 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   }
 
   Widget _buildMessageBubble(ChatMessage msg, {required bool isMe, required bool isDeleted}) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    // WhatsApp bubble palette
+    final bubbleColor = isDeleted
+        ? (isDark ? const Color(0xFF181A20) : const Color(0xFFE2E8F0))
+        : (isMe
+            ? (isDark ? const Color(0xFF005C4B) : const Color(0xFFE7FFDB))
+            : (isDark ? const Color(0xFF202C33) : Colors.white));
+
+    final textColor = isDeleted
+        ? (isDark ? Colors.white38 : Colors.black38)
+        : (isDark ? const Color(0xFFE9EDEF) : const Color(0xFF111B21));
+
+    final timeColor = isDark ? const Color(0xFF8696A0) : const Color(0xFF667781);
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.end,
+      padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 8),
+      child: Column(
+        crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
-          if (!isMe) ...[
-            CircleAvatar(
-              radius: 14,
-              backgroundColor: AppColors.primary.withValues(alpha: 0.2),
-              child: Text(
-                msg.senderName?.isNotEmpty ?? false ? msg.senderName![0].toUpperCase() : 'U',
-                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: AppColors.primary),
-              ),
-            ),
-            const SizedBox(width: 8),
-          ],
-          Flexible(
-            child: GestureDetector(
-              onLongPress: isDeleted ? null : () => _openReactionPicker(msg),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: isDeleted
-                      ? const Color(0xFF141418)
-                      : (isMe ? AppColors.primary.withValues(alpha: 0.2) : const Color(0xFF181A22)),
-                  borderRadius: BorderRadius.only(
-                    topLeft: const Radius.circular(AppDimensions.radiusLg),
-                    topRight: const Radius.circular(AppDimensions.radiusLg),
-                    bottomLeft: Radius.circular(isMe ? AppDimensions.radiusLg : 2),
-                    bottomRight: Radius.circular(isMe ? 2 : AppDimensions.radiusLg),
-                  ),
-                  border: Border.all(
-                    color: isDeleted
-                        ? const Color(0xFF27272A)
-                        : (isMe ? AppColors.primary.withValues(alpha: 0.4) : const Color(0xFF27272A)),
+          Row(
+            mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              if (!isMe) ...[
+                CircleAvatar(
+                  radius: 14,
+                  backgroundColor: AppColors.primary.withValues(alpha: 0.25),
+                  child: Text(
+                    msg.senderName?.isNotEmpty ?? false ? msg.senderName![0].toUpperCase() : 'U',
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary),
                   ),
                 ),
-                child: Column(
-                  crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                  children: [
-                    if (!isMe && !isDeleted) ...[
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: GestureDetector(
+                  onLongPress: isDeleted ? null : () => _showMessageActionsMenu(msg),
+                  child: Container(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.of(context).size.width * 0.78,
+                    ),
+                    padding: const EdgeInsets.only(left: 12, right: 12, top: 8, bottom: 6),
+                    decoration: BoxDecoration(
+                      color: bubbleColor,
+                      borderRadius: BorderRadius.only(
+                        topLeft: const Radius.circular(14),
+                        topRight: const Radius.circular(14),
+                        bottomLeft: Radius.circular(isMe ? 14 : 3),
+                        bottomRight: Radius.circular(isMe ? 3 : 14),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.05),
+                          blurRadius: 3,
+                          offset: const Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                    child: Column(
+                      crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                      children: [
+                        // WhatsApp-style sender name for group chats
+                        if (!isMe && !isDeleted) ...[
                           Text(
                             msg.senderName ?? 'Student',
                             style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                              color: AppColors.primary,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                              color: Color(0xFF25D366),
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          GestureDetector(
-                            onTap: () => _openReportDialog(msg),
-                            child: Icon(
-                              Icons.flag_outlined,
-                              size: 12,
-                              color: Colors.white.withValues(alpha: 0.4),
+                          const SizedBox(height: 3),
+                        ],
+
+                        // WhatsApp Quote Reply Preview
+                        if (msg.replyToContent != null && msg.replyToContent!.isNotEmpty && !isDeleted) ...[
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: isDark ? const Color(0xFF111B21) : const Color(0xFFF0F2F5),
+                              borderRadius: BorderRadius.circular(8),
+                              border: const Border(
+                                left: BorderSide(color: Color(0xFF00A884), width: 3.5),
+                              ),
+                            ),
+                            child: Text(
+                              msg.replyToContent!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: isDark ? Colors.white70 : Colors.black87,
+                              ),
                             ),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 2),
-                    ],
-                    Text(
-                      isDeleted
-                          ? '[Message moderated: ${msg.deletionReason ?? 'Policy violation'}]'
-                          : msg.content,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontStyle: isDeleted ? FontStyle.italic : FontStyle.normal,
-                        color: isDeleted
-                            ? Colors.white.withValues(alpha: 0.4)
-                            : Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!isDeleted) ...[
-                          GestureDetector(
-                            onTap: () async {
-                              final user = context.read<AuthProvider>().currentUser;
-                              if (user == null) return;
-                              final ok = await context.read<ResourcesProvider>().bookmarkResource(
-                                    userId: user.uid,
-                                    attachmentId: msg.id,
-                                    subjectId: widget.room.subjectId,
-                                  );
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(ok
-                                        ? 'Added to your Academic Resources!'
-                                        : 'Failed to bookmark resource.'),
-                                    backgroundColor: ok ? AppColors.success : AppColors.error,
-                                    duration: const Duration(seconds: 2),
+
+                        // Message body / attachment
+                        _buildMessageContent(msg, isDeleted, isMe, textColor),
+
+                        const SizedBox(height: 4),
+
+                        // WhatsApp Bubble Footer: Time + Read Tick + Quick Menu
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              msg.createdAt != null
+                                  ? '${msg.createdAt!.hour.toString().padLeft(2, '0')}:${msg.createdAt!.minute.toString().padLeft(2, '0')}'
+                                  : '',
+                              style: TextStyle(fontSize: 10, color: timeColor),
+                            ),
+                            if (isMe && !isDeleted) ...[
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.done_all_rounded,
+                                size: 15,
+                                color: Color(0xFF53BDEB), // WhatsApp blue ticks
+                              ),
+                            ],
+                            if (!isDeleted) ...[
+                              const SizedBox(width: 2),
+                              InkWell(
+                                onTap: () => _showMessageActionsMenu(msg),
+                                borderRadius: BorderRadius.circular(10),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                                  child: Icon(
+                                    Icons.expand_more_rounded,
+                                    size: 16,
+                                    color: timeColor,
                                   ),
-                                );
-                              }
-                            },
-                            child: const Tooltip(
-                              message: 'Add to Resources',
-                              child: Icon(Icons.add_circle_outline_rounded, size: 14, color: AppColors.primary),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          GestureDetector(
-                            onTap: () => setState(() => _replyingTo = msg),
-                            child: Icon(Icons.reply_rounded, size: 12, color: Colors.white.withValues(alpha: 0.4)),
-                          ),
-                          const SizedBox(width: 6),
-                          GestureDetector(
-                            onTap: () => _openReactionPicker(msg),
-                            child: Icon(Icons.add_reaction_outlined, size: 12, color: Colors.white.withValues(alpha: 0.4)),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        Text(
-                          msg.createdAt != null
-                              ? '${msg.createdAt!.hour.toString().padLeft(2, '0')}:${msg.createdAt!.minute.toString().padLeft(2, '0')}'
-                              : '',
-                          style: TextStyle(fontSize: 9, color: Colors.white.withValues(alpha: 0.4)),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+
+          // WhatsApp Overlapping Reaction Badges
+          if (msg.reactions.isNotEmpty && !isDeleted) ...[
+            Padding(
+              padding: EdgeInsets.only(
+                left: isMe ? 0 : 38,
+                right: isMe ? 4 : 0,
+                top: 2,
+              ),
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: msg.reactions.entries.map((entry) {
+                  final isUserReacted = msg.userReaction == entry.key;
+                  return InkWell(
+                    onTap: () {
+                      final uid = context.read<AuthProvider>().currentUser?.uid;
+                      if (uid != null) {
+                        context.read<ChatProvider>().toggleReaction(
+                              messageId: msg.id,
+                              userId: uid,
+                              reactionType: entry.key,
+                            );
+                      }
+                    },
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: isUserReacted
+                            ? const Color(0xFF00A884).withValues(alpha: 0.25)
+                            : (isDark ? const Color(0xFF1F2C34) : Colors.white),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: isUserReacted
+                              ? const Color(0xFF00A884)
+                              : (isDark ? const Color(0xFF2A3942) : const Color(0xFFD1D7DB)),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.08),
+                            blurRadius: 3,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(entry.key, style: const TextStyle(fontSize: 13)),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${entry.value}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.bold,
+                              color: isDark ? Colors.white70 : Colors.black87,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+  Widget _buildMessageContent(ChatMessage msg, bool isDeleted, bool isMe, Color textColor) {
+    if (isDeleted) {
+      return Text(
+        '[Message moderated: ${msg.deletionReason ?? 'Policy violation'}]',
+        style: TextStyle(
+          fontSize: 13,
+          fontStyle: FontStyle.italic,
+          color: textColor.withValues(alpha: 0.5),
+        ),
+      );
+    }
+
+    final attachmentMatch = RegExp(r'📎 \[Attachment: ([^\]]+)\]\(([^)]+)\)').firstMatch(msg.content);
+    if (attachmentMatch != null) {
+      final fileName = attachmentMatch.group(1) ?? 'Attachment';
+      final fileUrl = attachmentMatch.group(2) ?? '';
+      final lowerName = fileName.toLowerCase();
+      final isImage = lowerName.endsWith('.jpg') ||
+          lowerName.endsWith('.jpeg') ||
+          lowerName.endsWith('.png') ||
+          lowerName.endsWith('.webp') ||
+          lowerName.endsWith('.gif') ||
+          fileUrl.toLowerCase().contains('.jpg') ||
+          fileUrl.toLowerCase().contains('.jpeg') ||
+          fileUrl.toLowerCase().contains('.png');
+
+      final isPdf = lowerName.endsWith('.pdf');
+      final isDoc = lowerName.endsWith('.doc') || lowerName.endsWith('.docx');
+      final isXls = lowerName.endsWith('.xls') || lowerName.endsWith('.xlsx');
+
+      // Strip the raw attachment markdown tag so users only see their typed text
+      final caption = msg.content.replaceAll(RegExp(r'📎 \[Attachment: [^\]]+\]\([^)]+\)'), '').trim();
+
+      return Column(
+        crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          if (isImage)
+            // WhatsApp-style Image Bubble
+            GestureDetector(
+              onTap: () {
+                InAppImageViewer.show(context, imageUrl: fileUrl, title: fileName);
+              },
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 220, maxWidth: 260),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Image.network(
+                        fileUrl,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (ctx, child, progress) {
+                          if (progress == null) return child;
+                          return Container(
+                            height: 140,
+                            width: 220,
+                            color: Colors.black26,
+                            alignment: Alignment.center,
+                            child: const CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF00A884)),
+                          );
+                        },
+                        errorBuilder: (ctx, err, stack) => Container(
+                          padding: const EdgeInsets.all(12),
+                          color: Colors.black26,
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.broken_image_rounded, size: 20, color: Colors.white54),
+                              SizedBox(width: 6),
+                              Text('Image unavailable', style: TextStyle(fontSize: 12, color: Colors.white70)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 8,
+                        bottom: 8,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.5),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.fullscreen_rounded, color: Colors.white, size: 16),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else
+            // WhatsApp-style Document Card
+            InkWell(
+              onTap: () => UrlLauncherHelper.openDocument(context, fileUrl, title: fileName),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 260),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: isMe
+                      ? const Color(0xFF025142)
+                      : const Color(0xFF1B272E),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: isPdf
+                            ? const Color(0xFFEF4444).withValues(alpha: 0.2)
+                            : (isDoc
+                                ? const Color(0xFF38BDF8).withValues(alpha: 0.2)
+                                : const Color(0xFF10B981).withValues(alpha: 0.2)),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        isPdf
+                            ? Icons.picture_as_pdf_rounded
+                            : (isDoc
+                                ? Icons.description_rounded
+                                : (isXls ? Icons.table_chart_rounded : Icons.insert_drive_file_rounded)),
+                        color: isPdf
+                            ? const Color(0xFFEF4444)
+                            : (isDoc
+                                ? const Color(0xFF38BDF8)
+                                : const Color(0xFF10B981)),
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            fileName,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFE9EDEF),
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            isPdf ? 'PDF Document • Tap to open' : (isDoc ? 'Word Document • Tap to open' : 'Document • Tap to open'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.white.withValues(alpha: 0.6),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.25),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.open_in_new_rounded,
+                        size: 16,
+                        color: Color(0xFF00A884),
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
-          ),
+
+          // Render optional user caption if user wrote text alongside attachment
+          if (caption.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              caption,
+              style: TextStyle(
+                fontSize: 14,
+                color: textColor,
+                height: 1.25,
+              ),
+            ),
+          ],
         ],
+      );
+    }
+
+    return Text(
+      msg.content,
+      style: TextStyle(
+        fontSize: 14,
+        color: textColor,
+        height: 1.25,
       ),
     );
   }

@@ -1,4 +1,8 @@
 import 'package:flutter/foundation.dart';
+import '../../../core/services/notification_service.dart';
+import '../../leaderboard/data/repositories/leaderboard_repository.dart';
+import '../../leaderboard/domain/models/leaderboard_models.dart';
+import '../../leaderboard/domain/services/points_engine.dart';
 import '../../timetable/domain/models/timetable_entry.dart';
 import '../data/repositories/local_attendance_repository.dart';
 import '../domain/models/daily_class_attendance.dart';
@@ -43,7 +47,7 @@ class AttendanceProvider extends ChangeNotifier {
       _subjects.fold(0, (sum, s) => sum + s.totalClasses);
 
   double get overallPercentage {
-    if (totalClasses == 0) return 100.0;
+    if (totalClasses == 0) return 0.0;
     return (totalAttended / totalClasses) * 100.0;
   }
 
@@ -133,6 +137,22 @@ class AttendanceProvider extends ChangeNotifier {
     final todayEntries = weeklySchedule.where((e) => e.weekday == weekday && e.isActive).toList();
 
     bool changed = false;
+    for (final entry in weeklySchedule) {
+      if (!_subjects.any((s) => s.id == entry.subjectId || s.subjectCode == entry.subjectCode)) {
+        _subjects.add(
+          SubjectAttendance(
+            id: entry.subjectId,
+            subjectCode: entry.subjectCode,
+            subjectName: entry.subjectName,
+            attendedClasses: 0,
+            totalClasses: 0,
+            targetPercentage: 75.0,
+            lastUpdated: DateTime.now(),
+          ),
+        );
+        changed = true;
+      }
+    }
 
     for (final entry in todayEntries) {
       // Check if session record already exists for this date and timetable slot
@@ -276,6 +296,34 @@ class AttendanceProvider extends ChangeNotifier {
 
     notifyListeners();
     await _saveAll();
+
+    if (_currentUserId.isNotEmpty) {
+      final dateKey = '${now.year}-${now.month}-${now.day}';
+      if (newStatus == AttendanceStatus.present || newStatus == AttendanceStatus.proxy) {
+        final lb = SupabaseLeaderboardRepository();
+        lb.awardPoints(
+          uid: _currentUserId,
+          action: PointActionType.attendanceRecorded,
+          category: LeaderboardType.attendance,
+          idempotencyKey: 'att_${recordId}_$dateKey',
+        );
+        if (overallPercentage >= 90.0) {
+          lb.awardPoints(
+            uid: _currentUserId,
+            action: PointActionType.attendanceBonusElite,
+            category: LeaderboardType.attendance,
+            idempotencyKey: 'att_elite_${_currentUserId}_$dateKey',
+          );
+        }
+      } else if (newStatus == AttendanceStatus.absent && overallPercentage < 75.0) {
+        NotificationService.instance.showSystemNotification(
+          id: ('att_risk_$dateKey').hashCode & 0x7fffffff,
+          title: 'Attendance Alert: Below 75%!',
+          body: 'Overall attendance dropped to ${overallPercentage.toStringAsFixed(1)}%.',
+          isAlert: true,
+        );
+      }
+    }
   }
 
   /// Sets a lecture session as a Proxy / Substitute lecture.

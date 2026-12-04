@@ -141,7 +141,8 @@ class UserProfile {
     );
   }
 
-  Map<String, dynamic> toJson() {
+  /// Converts the profile to a Map matching the Supabase `public.profiles` schema exactly.
+  Map<String, dynamic> toDbMap() {
     return {
       'id': id,
       'email': email,
@@ -162,10 +163,10 @@ class UserProfile {
       'verification_status': verificationStatus,
       'college_id_card_url': collegeIdCardUrl,
       'legal_accepted_at': legalAcceptedAt?.toIso8601String(),
-      'active_days': activeDays,
-      'last_active_at': lastActiveAt?.toIso8601String(),
     };
   }
+
+  Map<String, dynamic> toJson() => toDbMap();
 
   UserProfile copyWith({
     String? email,

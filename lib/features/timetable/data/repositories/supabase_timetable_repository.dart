@@ -11,13 +11,25 @@ class SupabaseTimetableRepository implements TimetableRepository {
   Future<List<TimetableEntry>> getWeeklySchedule(String firebaseUid) async {
     try {
       final client = SupabaseService.instance.client;
-      final List<dynamic> response = await client
-          .from('timetable_entries')
-          .select('*, subjects(*)')
-          .eq('user_id', firebaseUid)
-          .eq('is_active', true)
-          .order('weekday', ascending: true)
-          .order('start_time', ascending: true);
+      List<dynamic> response;
+      try {
+        response = await client
+            .from('timetable_entries')
+            .select('*, subjects(*)')
+            .eq('user_id', firebaseUid)
+            .eq('is_active', true)
+            .order('weekday', ascending: true)
+            .order('start_time', ascending: true);
+      } catch (joinErr) {
+        debugPrint('Timetable subjects join note: $joinErr, falling back to direct table select');
+        response = await client
+            .from('timetable_entries')
+            .select()
+            .eq('user_id', firebaseUid)
+            .eq('is_active', true)
+            .order('weekday', ascending: true)
+            .order('start_time', ascending: true);
+      }
 
       return response.map((json) => TimetableEntry.fromJson(json as Map<String, dynamic>)).toList();
     } catch (e) {
@@ -31,13 +43,25 @@ class SupabaseTimetableRepository implements TimetableRepository {
     final targetDay = weekday ?? DateTime.now().weekday;
     try {
       final client = SupabaseService.instance.client;
-      final List<dynamic> response = await client
-          .from('timetable_entries')
-          .select('*, subjects(*)')
-          .eq('user_id', firebaseUid)
-          .eq('weekday', targetDay)
-          .eq('is_active', true)
-          .order('start_time', ascending: true);
+      List<dynamic> response;
+      try {
+        response = await client
+            .from('timetable_entries')
+            .select('*, subjects(*)')
+            .eq('user_id', firebaseUid)
+            .eq('weekday', targetDay)
+            .eq('is_active', true)
+            .order('start_time', ascending: true);
+      } catch (joinErr) {
+        debugPrint('Timetable today join note: $joinErr, falling back to direct table select');
+        response = await client
+            .from('timetable_entries')
+            .select()
+            .eq('user_id', firebaseUid)
+            .eq('weekday', targetDay)
+            .eq('is_active', true)
+            .order('start_time', ascending: true);
+      }
 
       return response.map((json) => TimetableEntry.fromJson(json as Map<String, dynamic>)).toList();
     } catch (e) {
@@ -81,24 +105,56 @@ class SupabaseTimetableRepository implements TimetableRepository {
       var subjectIdVal = payload['subject_id'];
       final uuidRegex = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
       if (subjectIdVal == null || (subjectIdVal is String && !uuidRegex.hasMatch(subjectIdVal))) {
-        final subRes = await client.from('subjects').insert({
-          'subject_code': entry.subject?.subjectCode ?? 'GEN',
-          'subject_name': entry.subject?.subjectName ?? 'General Subject',
-          'branch': entry.subject?.branch ?? 'General',
-          'semester': entry.subject?.semester ?? 1,
-          'is_active': true,
-        }).select('id').single();
-        subjectIdVal = subRes['id'];
-        payload['subject_id'] = subjectIdVal;
+        try {
+          final subRes = await client.from('subjects').insert({
+            'subject_code': (entry.subject?.subjectCode.isNotEmpty == true) ? entry.subject!.subjectCode : 'GEN',
+            'subject_name': (entry.subject?.subjectName.isNotEmpty == true) ? entry.subject!.subjectName : 'General Subject',
+            'short_name': (entry.subject?.shortName.isNotEmpty == true) ? entry.subject!.shortName : (entry.subject?.subjectCode ?? 'GEN'),
+            'branch': entry.subject?.branch ?? 'Computer Science & Engineering',
+            'semester': (entry.subject != null && entry.subject!.semester > 0) ? entry.subject!.semester : 4,
+            'is_active': true,
+          }).select('id').single();
+          subjectIdVal = subRes['id'];
+          payload['subject_id'] = subjectIdVal;
+        } catch (e) {
+          debugPrint('Subject insert note: $e');
+          try {
+            final existing = await client
+                .from('subjects')
+                .select('id')
+                .eq('subject_code', entry.subject?.subjectCode ?? 'GEN')
+                .maybeSingle();
+            if (existing != null) {
+              subjectIdVal = existing['id'];
+              payload['subject_id'] = subjectIdVal;
+            } else {
+              final anySub = await client.from('subjects').select('id').limit(1).maybeSingle();
+              if (anySub != null) {
+                subjectIdVal = anySub['id'];
+                payload['subject_id'] = subjectIdVal;
+              }
+            }
+          } catch (_) {}
+        }
       }
 
-      final response = await client
-          .from('timetable_entries')
-          .insert(payload)
-          .select('*, subjects(*)')
-          .single();
+      dynamic response;
+      try {
+        response = await client
+            .from('timetable_entries')
+            .insert(payload)
+            .select('*, subjects(*)')
+            .single();
+      } catch (insertJoinErr) {
+        debugPrint('Insert join note: $insertJoinErr, falling back to direct insert');
+        response = await client
+            .from('timetable_entries')
+            .insert(payload)
+            .select()
+            .single();
+      }
 
-      return TimetableEntry.fromJson(response);
+      return TimetableEntry.fromJson(response, subject: entry.subject);
     } catch (e) {
       debugPrint('Error creating timetable entry: $e');
       rethrow;
@@ -116,15 +172,26 @@ class SupabaseTimetableRepository implements TimetableRepository {
       var subjectIdVal = payload['subject_id'];
       final uuidRegex = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
       if (subjectIdVal == null || (subjectIdVal is String && !uuidRegex.hasMatch(subjectIdVal))) {
-        final subRes = await client.from('subjects').insert({
-          'subject_code': entry.subject?.subjectCode ?? 'GEN',
-          'subject_name': entry.subject?.subjectName ?? 'General Subject',
-          'branch': entry.subject?.branch ?? 'General',
-          'semester': entry.subject?.semester ?? 1,
-          'is_active': true,
-        }).select('id').single();
-        subjectIdVal = subRes['id'];
-        payload['subject_id'] = subjectIdVal;
+        try {
+          final subRes = await client.from('subjects').insert({
+            'subject_code': (entry.subject?.subjectCode.isNotEmpty == true) ? entry.subject!.subjectCode : 'GEN',
+            'subject_name': (entry.subject?.subjectName.isNotEmpty == true) ? entry.subject!.subjectName : 'General Subject',
+            'short_name': (entry.subject?.shortName.isNotEmpty == true) ? entry.subject!.shortName : (entry.subject?.subjectCode ?? 'GEN'),
+            'branch': entry.subject?.branch ?? 'Computer Science & Engineering',
+            'semester': (entry.subject != null && entry.subject!.semester > 0) ? entry.subject!.semester : 4,
+            'is_active': true,
+          }).select('id').single();
+          subjectIdVal = subRes['id'];
+          payload['subject_id'] = subjectIdVal;
+        } catch (_) {
+          try {
+            final anySub = await client.from('subjects').select('id').limit(1).maybeSingle();
+            if (anySub != null) {
+              subjectIdVal = anySub['id'];
+              payload['subject_id'] = subjectIdVal;
+            }
+          } catch (_) {}
+        }
       }
 
       final response = await client

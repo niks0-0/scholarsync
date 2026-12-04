@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/auth_provider.dart';
+import '../../../profile/presentation/profile_provider.dart';
 import '../../domain/models/leaderboard_models.dart';
 import '../../domain/services/points_engine.dart';
 import '../leaderboard_provider.dart';
@@ -26,7 +27,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final user = context.read<AuthProvider>().currentUser;
-      context.read<LeaderboardProvider>().loadLeaderboard(currentUid: user?.uid);
+      final profile = context.read<ProfileProvider>().profile;
+      context.read<LeaderboardProvider>().loadLeaderboard(
+            currentUid: user?.uid,
+            collegeId: profile?.collegeId,
+            departmentId: profile?.branch,
+          );
     });
   }
 

@@ -7,6 +7,10 @@ abstract class CalendarRepository {
     String? eventType,
   });
 
+  Stream<List<AcademicCalendarEvent>> streamAcademicCalendarEvents({
+    String? eventType,
+  });
+
   Future<AcademicCalendarEvent> addPersonalEvent(AcademicCalendarEvent event);
 
   Future<void> deleteEvent(String eventId);

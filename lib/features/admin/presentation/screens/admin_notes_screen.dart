@@ -462,15 +462,16 @@ class _AdminNotesScreenState extends State<AdminNotesScreen> {
                                   ),
                                   if (isPending) ...[
                                     const SizedBox(height: 12),
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
+                                    Wrap(
+                                      alignment: WrapAlignment.end,
+                                      spacing: 8,
+                                      runSpacing: 8,
                                       children: [
                                         OutlinedButton.icon(
                                           icon: const Icon(Icons.close_rounded, size: 16, color: AppColors.error),
                                           label: const Text('Reject', style: TextStyle(color: AppColors.error)),
                                           onPressed: () => _showRejectReasonDialog(context, item),
                                         ),
-                                        const SizedBox(width: 8),
                                         FilledButton.icon(
                                           icon: const Icon(Icons.check_rounded, size: 16),
                                           label: const Text('Approve Note'),

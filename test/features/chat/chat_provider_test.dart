@@ -95,6 +95,15 @@ class MockChatRepository implements ChatRepository {
   @override
   Future<void> joinRoom({required String roomId, required String userId}) async {}
 
+  @override
+  Future<Map<String, int>> toggleReaction({
+    required String messageId,
+    required String userId,
+    required String reactionType,
+  }) async {
+    return {reactionType: 1};
+  }
+
   void dispose() {
     _streamController.close();
   }

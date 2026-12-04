@@ -34,6 +34,7 @@ import 'features/calendar/domain/repositories/calendar_repository.dart';
 import 'features/calendar/presentation/calendar_provider.dart';
 import 'features/attendance/data/repositories/supabase_attendance_repository.dart';
 import 'features/attendance/domain/repositories/attendance_repository.dart';
+import 'features/attendance/domain/services/attendance_ai_service.dart';
 import 'features/attendance/presentation/attendance_provider.dart';
 import 'features/chat/data/repositories/supabase_chat_repository.dart';
 import 'features/chat/presentation/chat_provider.dart';
@@ -80,6 +81,13 @@ void main() async {
     }
   } catch (e) {
     debugPrint('Profile pre-load note: $e');
+  }
+
+  // 5. Initialize Attendance AI Assistant (loads saved Gemini API key or environment)
+  try {
+    await AttendanceAiService.instance.initialize();
+  } catch (e) {
+    debugPrint('AttendanceAiService initialization note: $e');
   }
 
   FlutterError.onError = (FlutterErrorDetails details) {

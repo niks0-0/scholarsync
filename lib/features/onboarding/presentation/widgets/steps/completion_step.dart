@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../../../../core/config/app_config_provider.dart';
 import '../../../../../core/constants/app_dimensions.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/utils/validators.dart';
@@ -177,7 +178,8 @@ class _CompletionStepState extends State<CompletionStep> {
           ),
         );
 
-        if (onboarding.isGoogleUser) {
+        final requireVerification = context.read<AppConfigProvider>().requireEmailVerification;
+        if (onboarding.isGoogleUser || !requireVerification) {
           context.go('/home');
         } else {
           context.go('/verify-email');

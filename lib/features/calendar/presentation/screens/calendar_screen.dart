@@ -40,6 +40,64 @@ class _CalendarScreenState extends State<CalendarScreen> {
     });
   }
 
+  Widget _buildLiveAlertBanner(
+    BuildContext context,
+    AcademicCalendarEvent alertEvent,
+    int totalAlerts,
+  ) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final start = DateTime(alertEvent.startDate.year, alertEvent.startDate.month, alertEvent.startDate.day);
+    final daysAway = start.difference(today).inDays;
+    final timingLabel = daysAway <= 0
+        ? 'TODAY'
+        : (daysAway == 1 ? 'TOMORROW' : 'IN $daysAway DAYS');
+
+    return InkWell(
+      onTap: () => _showEventDetail(alertEvent),
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.warning.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.notifications_active_rounded, color: AppColors.warning, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$timingLabel • ${alertEvent.title}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (totalAlerts > 1)
+                    Text(
+                      '+${totalAlerts - 1} more upcoming alert(s) in next 48h',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.warning),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showEventDetail(AcademicCalendarEvent event) {
     showModalBottomSheet(
       context: context,
@@ -142,6 +200,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   onSelectCategory: calendar.filterCategory,
                 ),
                 const SizedBox(height: 14),
+
+                // Live Upcoming / Today Alert Banner
+                if (calendar.upcomingAlerts.isNotEmpty) ...[
+                  _buildLiveAlertBanner(context, calendar.upcomingAlerts.first, calendar.upcomingAlerts.length),
+                  const SizedBox(height: 14),
+                ],
 
                 // View Body Switching
                 if (calendar.isLoading)

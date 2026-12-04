@@ -606,6 +606,32 @@ class TodayAttendanceScheduleCard extends StatelessWidget {
                       runSpacing: 8,
                       alignment: WrapAlignment.center,
                       children: [
+                        ElevatedButton.icon(
+                          onPressed: () async {
+                            final user = context.read<AuthProvider>().currentUser;
+                            if (user != null) {
+                              final count = await context.read<TimetableProvider>().seedDefaultSchedule(user.uid);
+                              if (context.mounted) {
+                                final weekly = context.read<TimetableProvider>().weeklySchedule;
+                                context.read<AttendanceProvider>().syncTodayClasses(weekly);
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('🎉 Loaded $count classes for Computer Science Sem 4!'),
+                                    backgroundColor: AppColors.success,
+                                    behavior: SnackBarBehavior.floating,
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.auto_awesome_rounded, size: 15),
+                          label: const Text('Auto-Load CS Schedule', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
                         OutlinedButton.icon(
                           onPressed: () {
                             final user = context.read<AuthProvider>().currentUser;
@@ -626,8 +652,8 @@ class TodayAttendanceScheduleCard extends StatelessWidget {
                             icon: const Icon(Icons.add, size: 15),
                             label: const Text('+ Extra Lecture', style: TextStyle(fontSize: 12)),
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.primary,
-                              foregroundColor: Colors.white,
+                              backgroundColor: isDark ? AppColors.darkSurfaceVariant : AppColors.surfaceVariant,
+                              foregroundColor: isDark ? Colors.white : AppColors.textPrimary,
                               visualDensity: VisualDensity.compact,
                             ),
                           ),

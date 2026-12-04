@@ -115,7 +115,7 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
           },
         ),
         title: Text(
-          'Attendance Tracker',
+          'Attendance',
           style: theme.textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.bold,
             fontSize: 18,
@@ -261,6 +261,19 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
                             color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
                           ),
                         ),
+                        if (attendance.subjects.isEmpty) ...[
+                          const SizedBox(height: 12),
+                          ElevatedButton.icon(
+                            onPressed: _openAddSubject,
+                            icon: const Icon(Icons.add_rounded, size: 16),
+                            label: const Text('Add Subject'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primary,
+                              foregroundColor: Colors.white,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   )

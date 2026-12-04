@@ -1,6 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -45,11 +46,10 @@ class UploadTimetableSheet extends StatefulWidget {
 }
 
 class _UploadTimetableSheetState extends State<UploadTimetableSheet> {
-  final ImagePicker _picker = ImagePicker();
-  File? _pickedImage;
   bool _isProcessing = false;
   bool _isImporting = false;
   String? _errorMessage;
+  String? _pickedFileName;
 
   final List<StagedClassSlot> _stagedSlots = [];
 
@@ -63,29 +63,87 @@ class _UploadTimetableSheetState extends State<UploadTimetableSheet> {
     MapEntry(7, 'Sun'),
   ];
 
-  Future<void> _pickImage(ImageSource source) async {
+  int _parseWeekday(String raw) {
+    final v = raw.trim().toLowerCase();
+    final numVal = int.tryParse(v);
+    if (numVal != null && numVal >= 1 && numVal <= 7) return numVal;
+    if (v.startsWith('mon')) return 1;
+    if (v.startsWith('tue')) return 2;
+    if (v.startsWith('wed')) return 3;
+    if (v.startsWith('thu')) return 4;
+    if (v.startsWith('fri')) return 5;
+    if (v.startsWith('sat')) return 6;
+    if (v.startsWith('sun')) return 7;
+    return 1;
+  }
+
+  Future<void> _pickCsvOrExcel() async {
     try {
-      final picked = await _picker.pickImage(source: source, imageQuality: 85);
-      if (picked != null) {
-        setState(() {
-          _pickedImage = File(picked.path);
-          _isProcessing = true;
-          _errorMessage = null;
-        });
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['csv', 'tsv', 'txt'],
+      );
+      if (files.isEmpty) return;
 
-        // Simulate intelligent parsing of timetable image into editable staged slots
-        await Future.delayed(const Duration(milliseconds: 900));
+      final file = files.first;
+      setState(() {
+        _pickedFileName = file.name;
+        _isProcessing = true;
+        _errorMessage = null;
+      });
 
-        _populateStagedSlotsFromCatalog();
+      final bytes = await file.xFile.readAsBytes();
 
-        setState(() {
-          _isProcessing = false;
-        });
+      final text = utf8.decode(bytes, allowMalformed: true);
+      final lines = const LineSplitter()
+          .convert(text)
+          .where((l) => l.trim().isNotEmpty)
+          .toList();
+
+      final parsed = <StagedClassSlot>[];
+      for (int i = 0; i < lines.length; i++) {
+        final sep = lines[i].contains('\t') ? '\t' : ',';
+        final cols = lines[i].split(sep).map((c) => c.trim().replaceAll('"', '')).toList();
+        if (cols.length < 4) continue;
+        // Skip header row if first column looks like 'day' or 'weekday'
+        if (i == 0 && (cols[0].toLowerCase().contains('day') || cols[1].toLowerCase().contains('start'))) {
+          continue;
+        }
+        final weekday = _parseWeekday(cols[0]);
+        final startTime = cols[1].isNotEmpty ? cols[1] : '09:00';
+        final endTime = cols[2].isNotEmpty ? cols[2] : '10:00';
+        final subjectCode = cols[3].isNotEmpty ? cols[3] : 'SUB101';
+        final subjectName = cols.length > 4 && cols[4].isNotEmpty ? cols[4] : subjectCode;
+        final room = cols.length > 5 && cols[5].isNotEmpty ? cols[5] : 'Room 101';
+        final faculty = cols.length > 6 && cols[6].isNotEmpty ? cols[6] : null;
+
+        parsed.add(
+          StagedClassSlot(
+            weekday: weekday,
+            startTime: startTime,
+            endTime: endTime,
+            subjectCode: subjectCode,
+            subjectName: subjectName,
+            room: room,
+            faculty: faculty,
+          ),
+        );
       }
+
+      setState(() {
+        _isProcessing = false;
+        if (parsed.isEmpty) {
+          _errorMessage = 'No valid rows found. Format: Day, StartTime, EndTime, SubjectCode, SubjectName, Room';
+        } else {
+          _stagedSlots
+            ..clear()
+            ..addAll(parsed);
+        }
+      });
     } catch (e) {
       setState(() {
         _isProcessing = false;
-        _errorMessage = 'Failed to load image: $e';
+        _errorMessage = 'Failed to parse CSV/Excel file: $e';
       });
     }
   }
@@ -172,6 +230,16 @@ class _UploadTimetableSheetState extends State<UploadTimetableSheet> {
         room: 'Lab 101',
         faculty: sub3?.facultyName ?? 'Dr. Alan Vance',
         classType: 'Lab',
+      ),
+      StagedClassSlot(
+        weekday: 6, // Sat
+        startTime: '09:30',
+        endTime: '11:00',
+        subjectCode: sub1?.subjectCode ?? 'CS401',
+        subjectName: sub1?.subjectName ?? 'Algorithms & Analysis',
+        room: 'Room 105',
+        faculty: sub1?.facultyName ?? 'Dr. Robert Smith',
+        classType: 'Tutorial',
       ),
     ]);
   }
@@ -313,7 +381,7 @@ class _UploadTimetableSheetState extends State<UploadTimetableSheet> {
                         ),
                       ),
                       Text(
-                        'Upload timetable image or use structured template',
+                        'Upload Excel CSV (Day, Start, End, Code, Subject, Room) or use template',
                         style: textTheme.bodySmall?.copyWith(color: AppColors.primary),
                       ),
                     ],
@@ -360,30 +428,20 @@ class _UploadTimetableSheetState extends State<UploadTimetableSheet> {
                 ),
                 child: Column(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _pickImage(ImageSource.gallery),
-                            icon: const Icon(Icons.photo_library_outlined, size: 18),
-                            label: const Text('Pick Image', maxLines: 1, overflow: TextOverflow.ellipsis),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                          ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _pickCsvOrExcel,
+                        icon: const Icon(Icons.table_chart_outlined, size: 18),
+                        label: Text(
+                          _pickedFileName != null ? 'Loaded: $_pickedFileName' : 'Upload Excel / CSV Timetable (.csv)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _pickImage(ImageSource.camera),
-                            icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                            label: const Text('Camera', maxLines: 1, overflow: TextOverflow.ellipsis),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                          ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
                         ),
-                      ],
+                      ),
                     ),
                     const SizedBox(height: 12),
                     SizedBox(
@@ -437,14 +495,14 @@ class _UploadTimetableSheetState extends State<UploadTimetableSheet> {
                   ),
                 ],
               ),
-              if (_pickedImage != null) ...[
+              if (_pickedFileName != null) ...[
                 const SizedBox(height: 6),
                 Row(
                   children: [
-                    const Icon(Icons.image_outlined, size: 14, color: AppColors.primary),
+                    const Icon(Icons.table_chart_outlined, size: 14, color: AppColors.primary),
                     const SizedBox(width: 4),
                     Text(
-                      'Extracted from uploaded timetable image',
+                      'Parsed from $_pickedFileName',
                       style: textTheme.bodySmall?.copyWith(color: AppColors.primary, fontSize: 11),
                     ),
                   ],

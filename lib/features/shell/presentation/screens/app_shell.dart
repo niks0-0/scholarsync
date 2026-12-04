@@ -1,9 +1,17 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../../../core/services/notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../auth/auth_provider.dart';
+import '../../../calendar/presentation/calendar_provider.dart';
+import '../../../notifications/presentation/notification_provider.dart';
+import '../../../profile/presentation/profile_provider.dart';
+import '../../../timetable/presentation/timetable_provider.dart';
 
 /// Premium Floating Glass Bottom Dock Shell — Phone-first, AMOLED optimized.
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
     required this.navigationShell,
@@ -11,10 +19,122 @@ class AppShell extends StatelessWidget {
 
   final StatefulNavigationShell navigationShell;
 
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  StreamSubscription<NotificationItem>? _notifAlertSub;
+  StreamSubscription<dynamic>? _calendarAlertSub;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final user = context.read<AuthProvider>().currentUser;
+      final profile = context.read<ProfileProvider>().profile;
+      final notifProvider = context.read<NotificationProvider>();
+      final calendarProvider = context.read<CalendarProvider>();
+
+      if (user != null) {
+        notifProvider.loadNotifications(user.uid, branch: profile?.branch);
+        final timetableProvider = context.read<TimetableProvider>();
+        timetableProvider.loadWeeklySchedule(user.uid).then((_) {
+          NotificationService.instance.scheduleTimetableAlerts(timetableProvider.weeklySchedule);
+        });
+      }
+      calendarProvider
+          .loadEvents(
+            branch: profile?.branch,
+            semester: profile?.semester,
+          )
+          .then((_) {
+        NotificationService.instance.scheduleCalendarAlerts(calendarProvider.events);
+      });
+
+      _notifAlertSub = notifProvider.liveAlertStream.listen((item) {
+        if (!mounted) return;
+        _showLiveBanner(
+          title: item.title,
+          body: item.body,
+          route: '/notifications',
+          icon: item.isAlert ? Icons.warning_amber_rounded : Icons.notifications_active_rounded,
+          isAlert: item.isAlert,
+        );
+      });
+
+      _calendarAlertSub = calendarProvider.liveAlertStream.listen((event) {
+        if (!mounted) return;
+        NotificationService.instance.showSystemNotification(
+          id: ('cal_live_${event.id}').hashCode & 0x7fffffff,
+          title: 'Calendar Alert: ${event.title}',
+          body: event.description ?? 'New academic calendar event scheduled.',
+          isAlert: true,
+        );
+        _showLiveBanner(
+          title: 'Calendar Alert: ${event.title}',
+          body: event.description ?? 'New academic calendar event scheduled.',
+          route: '/calendar',
+          icon: Icons.event_available_rounded,
+          isAlert: true,
+        );
+      });
+    });
+  }
+
+  void _showLiveBanner({
+    required String title,
+    required String body,
+    required String route,
+    required IconData icon,
+    bool isAlert = false,
+  }) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    messenger.showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: isAlert ? const Color(0xFF2B1215) : null,
+        duration: const Duration(seconds: 4),
+        content: Row(
+          children: [
+            Icon(icon, color: isAlert ? AppColors.error : AppColors.primary, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  if (body.isNotEmpty)
+                    Text(body, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11)),
+                ],
+              ),
+            ),
+          ],
+        ),
+        action: SnackBarAction(
+          label: 'View',
+          onPressed: () {
+            if (mounted) context.push(route);
+          },
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _notifAlertSub?.cancel();
+    _calendarAlertSub?.cancel();
+    super.dispose();
+  }
+
   void _onTap(int index) {
-    navigationShell.goBranch(
+    widget.navigationShell.goBranch(
       index,
-      initialLocation: index == navigationShell.currentIndex,
+      initialLocation: index == widget.navigationShell.currentIndex,
     );
   }
 
@@ -28,11 +148,11 @@ class AppShell extends StatelessWidget {
         body: Row(
           children: [
             _WideRail(
-              selectedIndex: navigationShell.currentIndex,
+              selectedIndex: widget.navigationShell.currentIndex,
               onSelect: _onTap,
             ),
             const VerticalDivider(thickness: 1, width: 1),
-            Expanded(child: navigationShell),
+            Expanded(child: widget.navigationShell),
           ],
         ),
       );
@@ -41,9 +161,9 @@ class AppShell extends StatelessWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
       extendBody: false, // ensures body ends cleanly above the bottom navigation bar
-      body: navigationShell,
+      body: widget.navigationShell,
       bottomNavigationBar: _DockedBottomBar(
-        currentIndex: navigationShell.currentIndex,
+        currentIndex: widget.navigationShell.currentIndex,
         onTap: _onTap,
       ),
     );

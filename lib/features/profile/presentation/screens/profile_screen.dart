@@ -921,7 +921,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                     'Scholar Standing & Badges',
                                     style: textTheme.labelLarge?.copyWith(
                                       fontWeight: FontWeight.w800,
-                                      color: AppColors.textPrimary,
+                                      color: colorScheme.onSurface,
                                     ),
                                   ),
                                 ],

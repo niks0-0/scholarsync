@@ -89,13 +89,15 @@ class SupabaseNotificationRepository implements NotificationRepository {
       if (response is List) {
         return response.map((data) {
           final m = data as Map<String, dynamic>;
+          final category = m['module']?.toString() ?? 'General';
           return NotificationItem(
             id: m['id']?.toString() ?? '',
             title: m['title']?.toString() ?? 'Notification',
             body: m['body']?.toString() ?? '',
-            category: m['module']?.toString() ?? 'General',
+            category: category,
             timestamp: m['created_at'] != null ? DateTime.tryParse(m['created_at'].toString()) ?? DateTime.now() : DateTime.now(),
             isRead: (m['is_read'] as bool?) ?? false,
+            isAlert: NotificationItem.inferIsAlert(category, priority: m['priority']?.toString()),
           );
         }).toList();
       }
@@ -113,13 +115,15 @@ class SupabaseNotificationRepository implements NotificationRepository {
         .eq('user_id', userId)
         .order('created_at', ascending: false)
         .map((records) => records.map((m) {
+              final category = m['module']?.toString() ?? 'General';
               return NotificationItem(
                 id: m['id']?.toString() ?? '',
                 title: m['title']?.toString() ?? 'Notification',
                 body: m['body']?.toString() ?? '',
-                category: m['module']?.toString() ?? 'General',
+                category: category,
                 timestamp: m['created_at'] != null ? DateTime.tryParse(m['created_at'].toString()) ?? DateTime.now() : DateTime.now(),
                 isRead: (m['is_read'] as bool?) ?? false,
+                isAlert: NotificationItem.inferIsAlert(category, priority: m['priority']?.toString()),
               );
             }).toList());
   }

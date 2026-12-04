@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/uuid_helper.dart';
 import '../../../academic_catalog/domain/models/subject.dart';
 import '../../../academic_catalog/presentation/academic_catalog_provider.dart';
 import '../../../attendance/presentation/attendance_provider.dart';
@@ -133,7 +134,7 @@ class _AddEditClassSheetState extends State<AddEditClassSheet> {
       final name = _customSubjectNameController.text.trim();
       final code = _customSubjectCodeController.text.trim().isEmpty ? 'ACAD' : _customSubjectCodeController.text.trim().toUpperCase();
       effectiveSubject = Subject(
-        id: 'sub_custom_${DateTime.now().millisecondsSinceEpoch}',
+        id: UuidHelper.generateV4(),
         subjectCode: code,
         subjectName: name,
         shortName: code,

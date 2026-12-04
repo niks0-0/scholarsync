@@ -37,6 +37,36 @@ class SupabaseAttendanceRepository implements AttendanceRepository {
       return localSubjects;
     }
 
+    // 2. Try fetching from Supabase table user_subjects
+    try {
+      final client = SupabaseService.instance.client;
+      final response = await client
+          .from('user_subjects')
+          .select()
+          .eq('user_id', userId)
+          .order('created_at', ascending: true);
+
+      if (response is List && response.isNotEmpty) {
+        final cloudSubjects = response.map((data) {
+          final m = data as Map<String, dynamic>;
+          return SubjectAttendance(
+            id: m['id']?.toString() ?? '',
+            subjectCode: m['subject_code']?.toString() ?? '',
+            subjectName: m['subject_name']?.toString() ?? '',
+            attendedClasses: (m['attended_classes'] as num?)?.toInt() ?? 0,
+            totalClasses: (m['total_classes'] as num?)?.toInt() ?? 0,
+            targetPercentage: (m['target_percentage'] as num?)?.toDouble() ?? 75.0,
+            lastUpdated: m['updated_at'] != null ? DateTime.tryParse(m['updated_at'].toString()) : null,
+          );
+        }).toList();
+
+        await _saveLocalSubjects(userId, cloudSubjects);
+        return cloudSubjects;
+      }
+    } catch (e) {
+      debugPrint('Supabase user_subjects read error: $e');
+    }
+
     // If completely empty, seed default curriculum
     final initialList = _getDefaultSubjects();
     await saveAttendanceList(userId, initialList);
@@ -45,8 +75,29 @@ class SupabaseAttendanceRepository implements AttendanceRepository {
 
   @override
   Future<void> saveAttendanceList(String userId, List<SubjectAttendance> list) async {
-    // Always persist locally
+    // Persist locally
     await _saveLocalSubjects(userId, list);
+
+    // Sync to Supabase user_subjects
+    try {
+      final client = SupabaseService.instance.client;
+      final rows = list.map((s) => {
+        'id': s.id,
+        'user_id': userId,
+        'subject_code': s.subjectCode,
+        'subject_name': s.subjectName,
+        'attended_classes': s.attendedClasses,
+        'total_classes': s.totalClasses,
+        'target_percentage': s.targetPercentage,
+        'updated_at': DateTime.now().toIso8601String(),
+      }).toList();
+
+      if (rows.isNotEmpty) {
+        await client.from('user_subjects').upsert(rows, onConflict: 'id');
+      }
+    } catch (e) {
+      debugPrint('Supabase saveAttendanceList deferred: $e');
+    }
   }
 
   @override

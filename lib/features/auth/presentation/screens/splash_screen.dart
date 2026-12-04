@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -52,12 +53,15 @@ class _SplashScreenState extends State<SplashScreen>
 
       if (auth.isAuthenticated && auth.currentUser != null) {
         final user = auth.currentUser!;
+        final isGoogle = FirebaseAuth.instance.currentUser?.providerData
+                .any((p) => p.providerId == 'google.com') ??
+            false;
         await profileProvider.syncProfile(
           firebaseUid: user.uid,
           email: user.email ?? '',
           fullName: user.displayNameOrEmail,
           avatarUrl: user.photoUrl,
-          authProvider: 'google.com',
+          authProvider: isGoogle ? 'google.com' : 'password',
         );
 
         if (!mounted) return;

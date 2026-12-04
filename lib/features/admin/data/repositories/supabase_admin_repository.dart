@@ -1,6 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:scholarsync/core/services/supabase_service.dart';
 import 'package:scholarsync/features/academic_catalog/domain/models/subject.dart';
+import 'package:scholarsync/features/leaderboard/data/repositories/leaderboard_repository.dart';
+import 'package:scholarsync/features/leaderboard/domain/models/leaderboard_models.dart';
+import 'package:scholarsync/features/leaderboard/domain/services/points_engine.dart';
 import 'package:scholarsync/features/profile/domain/models/college.dart';
 import 'package:scholarsync/features/profile/domain/models/user_profile.dart';
 import 'package:scholarsync/features/profile/domain/models/user_role.dart';
@@ -105,12 +108,31 @@ class SupabaseAdminRepository implements AdminRepository {
         debugPrint('Supabase fetch recent profiles note: $e');
       }
 
+      int pendingNotes = 0;
+      int pendingReports = 0;
+
+      try {
+        final notesRes = await client.from('notes').select('id').eq('status', 'pending').eq('is_deleted', false);
+        pendingNotes = (notesRes as List).length;
+      } catch (e) {
+        debugPrint('Supabase fetch pending notes count note: $e');
+      }
+
+      try {
+        final reportsRes = await client.from('moderation_reports').select('id').eq('status', 'pending');
+        pendingReports = (reportsRes as List).length;
+      } catch (e) {
+        debugPrint('Supabase fetch pending reports count note: $e');
+      }
+
       return AdminAnalytics(
         totalStudents: totalStudents,
         activeStudents: totalStudents,
         totalSubjects: totalSubjects,
         totalColleges: totalColleges,
         totalAnnouncements: totalAnnouncements,
+        pendingNotes: pendingNotes,
+        pendingReports: pendingReports,
         studentsByBranch: branchCounts,
         studentsBySemester: semesterCounts,
         recentRegistrations: recentProfiles,
@@ -273,9 +295,52 @@ class SupabaseAdminRepository implements AdminRepository {
       if (payload['id'] == null || (payload['id'] as String).isEmpty) {
         payload.remove('id');
       }
+      payload.removeWhere((_, v) => v == null);
 
       final res = await client.from('announcements').insert(payload).select().single();
-      return Announcement.fromJson(res);
+      final created = Announcement.fromJson(res);
+
+      // Fan out to student notifications table for live Notification Center & in-app alerts
+      try {
+        var studentQuery = client.from('profiles').select('id').eq('role', 'student');
+        if (announcement.targetBranch != null && announcement.targetBranch!.isNotEmpty) {
+          studentQuery = studentQuery.eq('branch', announcement.targetBranch!);
+        }
+        final List<dynamic> targets = await studentQuery.limit(500);
+        if (targets.isNotEmpty) {
+          final rows = targets
+              .map((t) => {
+                    'user_id': (t as Map)['id']?.toString(),
+                    'title': created.title,
+                    'body': created.content,
+                    'module': 'admin',
+                    'priority': created.isUrgent ? 'high' : 'normal',
+                    'is_read': false,
+                  })
+              .where((r) => r['user_id'] != null)
+              .toList();
+          if (rows.isNotEmpty) {
+            await client.from('notifications').insert(rows);
+          }
+        }
+      } catch (e) {
+        debugPrint('Announcement notification fan-out note: $e');
+      }
+
+      // Best-effort Edge Function push broadcast to FCM tokens in user_devices
+      try {
+        await client.functions.invoke(
+          'send-push-notification',
+          body: {
+            'title': created.title,
+            'body': created.content,
+            'target_branch': created.targetBranch,
+            'is_urgent': created.isUrgent,
+          },
+        );
+      } catch (_) {}
+
+      return created;
     } catch (e) {
       debugPrint('Error publishing announcement: $e');
       rethrow;
@@ -366,8 +431,8 @@ class SupabaseAdminRepository implements AdminRepository {
   Future<UserProfile> createStudentProfile(UserProfile profile) async {
     try {
       final client = SupabaseService.instance.client;
-      final payload = profile.toJson();
-      final res = await client.from('profiles').insert(payload).select().single();
+      final payload = profile.toDbMap();
+      final res = await client.from('profiles').upsert(payload, onConflict: 'id').select().single();
       return UserProfile.fromJson(res);
     } catch (e) {
       debugPrint('Error creating student profile: $e');
@@ -379,7 +444,7 @@ class SupabaseAdminRepository implements AdminRepository {
   Future<UserProfile> updateStudentProfile(UserProfile profile) async {
     try {
       final client = SupabaseService.instance.client;
-      final payload = profile.toJson();
+      final payload = profile.toDbMap();
       final res = await client
           .from('profiles')
           .update(payload)
@@ -467,11 +532,47 @@ class SupabaseAdminRepository implements AdminRepository {
   Future<void> moderateNote(String noteId, String targetStatus, {String? reason}) async {
     try {
       final client = SupabaseService.instance.client;
+      final noteRow = await client
+          .from('notes')
+          .select('uploader_id, title')
+          .eq('id', noteId)
+          .maybeSingle();
+
       await client.from('notes').update({
         'status': targetStatus,
         'rejection_reason': targetStatus == 'rejected' ? reason : null,
         'updated_at': DateTime.now().toIso8601String(),
       }).eq('id', noteId);
+
+      final uploaderId = noteRow?['uploader_id']?.toString();
+      final noteTitle = noteRow?['title']?.toString() ?? 'Study Note';
+      if (uploaderId != null && uploaderId.isNotEmpty) {
+        if (targetStatus == 'approved') {
+          await SupabaseLeaderboardRepository().awardPoints(
+            uid: uploaderId,
+            action: PointActionType.verifiedNotesBonus,
+            category: LeaderboardType.notes,
+            idempotencyKey: 'note_verified_$noteId',
+          );
+          await client.from('notifications').insert({
+            'user_id': uploaderId,
+            'title': 'Note Approved! +40 RP 🎉',
+            'body': '"$noteTitle" has been verified by Admin.',
+            'module': 'resource',
+            'priority': 'normal',
+            'is_read': false,
+          });
+        } else if (targetStatus == 'rejected') {
+          await client.from('notifications').insert({
+            'user_id': uploaderId,
+            'title': 'Note Review Update',
+            'body': '"$noteTitle" was not approved${reason != null && reason.isNotEmpty ? ': $reason' : '.'}',
+            'module': 'resource',
+            'priority': 'high',
+            'is_read': false,
+          });
+        }
+      }
     } catch (e) {
       debugPrint('Error moderating note: $e');
       rethrow;
@@ -565,13 +666,24 @@ class SupabaseAdminRepository implements AdminRepository {
     try {
       final client = SupabaseService.instance.client;
       final adminId = client.auth.currentUser?.id ?? 'SQJRGQZkujOAIfFEetfaqPqtHbL2';
-      final dynamic res = await client.rpc('admin_moderate_message', params: {
-        'p_message_id': messageId,
-        'p_admin_id': adminId,
-        'p_action': action,
-        'p_reason': reason,
-      });
-      return res != null;
+      try {
+        final dynamic res = await client.rpc('admin_moderate_message', params: {
+          'p_message_id': messageId,
+          'p_admin_id': adminId,
+          'p_action': action,
+          'p_reason': reason,
+        });
+        return res != null;
+      } catch (rpcErr) {
+        debugPrint('admin_moderate_message RPC not found or failed ($rpcErr), applying direct update.');
+        await client.from('chat_messages').update({
+          'status': 'removed',
+          'removed_by': adminId,
+          'removed_reason': reason,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).eq('id', messageId);
+        return true;
+      }
     } catch (e) {
       debugPrint('Error moderating message: $e');
       rethrow;
@@ -679,19 +791,35 @@ class SupabaseAdminRepository implements AdminRepository {
   Future<List<ChatMessage>> fetchChatMessages(String roomId, {int limit = 50}) async {
     try {
       final client = SupabaseService.instance.client;
-      final List<dynamic> res = await client
-          .from('messages')
-          .select('*, sender:profiles!messages_sender_id_fkey(full_name, avatar_url)')
-          .eq('room_id', roomId)
-          .eq('is_deleted', false)
-          .order('created_at', ascending: false)
-          .limit(limit);
+      List<dynamic> res;
+      try {
+        res = await client
+            .from('chat_messages')
+            .select('*, sender:profiles!sender_id(full_name, avatar_url)')
+            .eq('room_id', roomId)
+            .neq('status', 'purged')
+            .order('created_at', ascending: true)
+            .limit(limit);
+      } catch (joinErr) {
+        debugPrint('Sender profile join note: $joinErr, falling back to direct chat_messages');
+        res = await client
+            .from('chat_messages')
+            .select()
+            .eq('room_id', roomId)
+            .neq('status', 'purged')
+            .order('created_at', ascending: true)
+            .limit(limit);
+      }
 
       return res.map((json) {
         final map = Map<String, dynamic>.from(json as Map);
         if (map['sender'] != null && map['sender'] is Map) {
           map['sender_name'] = map['sender']['full_name'];
           map['sender_avatar'] = map['sender']['avatar_url'];
+        }
+        if (map['status'] == 'removed' || map['status'] == 'purged') {
+          map['is_deleted'] = true;
+          map['deletion_reason'] = map['removed_reason'];
         }
         return ChatMessage.fromJson(map);
       }).toList();
@@ -757,9 +885,10 @@ class SupabaseAdminRepository implements AdminRepository {
   Future<void> deleteChatMessage(String messageId) async {
     try {
       final client = SupabaseService.instance.client;
-      await client.from('messages').update({
-        'is_deleted': true,
-        'deleted_at': DateTime.now().toIso8601String(),
+      await client.from('chat_messages').update({
+        'status': 'removed',
+        'removed_reason': 'Moderated by admin',
+        'updated_at': DateTime.now().toIso8601String(),
       }).eq('id', messageId);
     } catch (e) {
       debugPrint('Error deleting chat message: $e');

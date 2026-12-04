@@ -21,68 +21,22 @@ import '../../domain/models/moderation_context.dart';
 import '../../domain/models/chat_member.dart';
 import '../../domain/repositories/admin_repository.dart';
 import 'supabase_admin_repository.dart';
-import 'mock_admin_repository.dart';
 
-/// Hybrid resilient repository that attempts remote Supabase operations
-/// and automatically falls back to [MockAdminRepository] on network failures,
-/// DNS resolution errors, or empty states.
+/// Pure live repository delegating to Supabase with local-storage student synchronization.
+/// Zero fake or mock fallback — live Supabase tables or empty states only.
 class ResilientAdminRepository implements AdminRepository {
   ResilientAdminRepository({
     AdminRepository? primary,
-    AdminRepository? fallback,
-  })  : primary = primary ?? const SupabaseAdminRepository(),
-        fallback = fallback ?? MockAdminRepository();
+  }) : primary = primary ?? const SupabaseAdminRepository();
 
   final AdminRepository primary;
-  final AdminRepository fallback;
 
   @override
   Future<AdminAnalytics> fetchAnalyticsSummary() async {
     try {
-      final summary = await primary.fetchAnalyticsSummary().timeout(const Duration(seconds: 4));
-      if (summary.totalSubjects > 0 || summary.totalColleges > 0 || summary.totalStudents > 0) {
-        return summary;
-      }
+      return await primary.fetchAnalyticsSummary();
     } catch (e) {
-      debugPrint('ResilientAdminRepository.fetchAnalyticsSummary primary note: $e');
-    }
-
-    try {
-      final students = await fetchStudents();
-      final subjects = await fetchAllSubjects();
-      final colleges = await fetchAllColleges();
-      final announcements = await fetchAnnouncements();
-      final notes = await fetchNotes(status: 'pending');
-      final reports = await fetchModerationReports();
-
-      final Map<String, int> branchCounts = {};
-      final Map<int, int> semesterCounts = {};
-
-      for (final s in students) {
-        final b = s.branch?.trim();
-        if (b != null && b.isNotEmpty) {
-          branchCounts[b] = (branchCounts[b] ?? 0) + 1;
-        }
-        final sem = s.semester;
-        if (sem != null && sem > 0) {
-          semesterCounts[sem] = (semesterCounts[sem] ?? 0) + 1;
-        }
-      }
-
-      return AdminAnalytics(
-        totalStudents: students.length,
-        activeStudents: students.where((s) => !s.isSuspended).length,
-        totalSubjects: subjects.length,
-        totalColleges: colleges.length,
-        totalAnnouncements: announcements.length,
-        pendingNotes: notes.length,
-        pendingReports: reports.length,
-        studentsByBranch: branchCounts,
-        studentsBySemester: semesterCounts,
-        recentRegistrations: students.take(10).toList(),
-      );
-    } catch (e) {
-      debugPrint('ResilientAdminRepository.fetchAnalyticsSummary aggregation error: $e');
+      debugPrint('ResilientAdminRepository.fetchAnalyticsSummary error: $e');
       return const AdminAnalytics();
     }
   }
@@ -90,134 +44,76 @@ class ResilientAdminRepository implements AdminRepository {
   @override
   Future<List<Subject>> fetchAllSubjects({String? branch, int? semester, String? query}) async {
     try {
-      final res = await primary
-          .fetchAllSubjects(branch: branch, semester: semester, query: query)
-          .timeout(const Duration(seconds: 4));
-      if (res.isEmpty && branch == null && semester == null && (query == null || query.isEmpty)) {
-        return await fallback.fetchAllSubjects(branch: branch, semester: semester, query: query);
-      }
-      return res;
+      return await primary.fetchAllSubjects(branch: branch, semester: semester, query: query);
     } catch (e) {
-      debugPrint('ResilientAdminRepository.fetchAllSubjects fallback: $e');
-      return await fallback.fetchAllSubjects(branch: branch, semester: semester, query: query);
+      debugPrint('ResilientAdminRepository.fetchAllSubjects error: $e');
+      return [];
     }
   }
 
   @override
-  Future<Subject> createSubject(Subject subject) async {
-    try {
-      return await primary.createSubject(subject).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      debugPrint('ResilientAdminRepository.createSubject fallback: $e');
-      return await fallback.createSubject(subject);
-    }
-  }
+  Future<Subject> createSubject(Subject subject) => primary.createSubject(subject);
 
   @override
-  Future<Subject> updateSubject(Subject subject) async {
-    try {
-      return await primary.updateSubject(subject).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      debugPrint('ResilientAdminRepository.updateSubject fallback: $e');
-      return await fallback.updateSubject(subject);
-    }
-  }
+  Future<Subject> updateSubject(Subject subject) => primary.updateSubject(subject);
 
   @override
-  Future<void> deleteSubject(String subjectId) async {
-    try {
-      await primary.deleteSubject(subjectId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      debugPrint('ResilientAdminRepository.deleteSubject fallback: $e');
-      await fallback.deleteSubject(subjectId);
-    }
-  }
+  Future<void> deleteSubject(String subjectId) => primary.deleteSubject(subjectId);
 
   @override
   Future<List<College>> fetchAllColleges() async {
     try {
-      final res = await primary.fetchAllColleges().timeout(const Duration(seconds: 4));
-      if (res.isEmpty) {
-        return await fallback.fetchAllColleges();
-      }
-      return res;
+      return await primary.fetchAllColleges();
     } catch (e) {
-      debugPrint('ResilientAdminRepository.fetchAllColleges fallback: $e');
-      return await fallback.fetchAllColleges();
+      debugPrint('ResilientAdminRepository.fetchAllColleges error: $e');
+      return [];
     }
   }
 
   @override
-  Future<College> createCollege(College college) async {
-    try {
-      return await primary.createCollege(college).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      debugPrint('ResilientAdminRepository.createCollege fallback: $e');
-      return await fallback.createCollege(college);
-    }
-  }
+  Future<College> createCollege(College college) => primary.createCollege(college);
 
   @override
-  Future<College> updateCollege(College college) async {
-    try {
-      return await primary.updateCollege(college).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      debugPrint('ResilientAdminRepository.updateCollege fallback: $e');
-      return await fallback.updateCollege(college);
-    }
-  }
+  Future<College> updateCollege(College college) => primary.updateCollege(college);
 
   @override
-  Future<void> deleteCollege(String collegeId) async {
-    try {
-      await primary.deleteCollege(collegeId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      debugPrint('ResilientAdminRepository.deleteCollege fallback: $e');
-      await fallback.deleteCollege(collegeId);
-    }
-  }
+  Future<void> deleteCollege(String collegeId) => primary.deleteCollege(collegeId);
 
   @override
   Future<List<Announcement>> fetchAnnouncements() async {
     try {
-      final res = await primary.fetchAnnouncements().timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchAnnouncements();
-      return res;
+      return await primary.fetchAnnouncements();
     } catch (e) {
-      debugPrint('ResilientAdminRepository.fetchAnnouncements fallback: $e');
-      return await fallback.fetchAnnouncements();
+      debugPrint('ResilientAdminRepository.fetchAnnouncements error: $e');
+      return [];
     }
   }
 
   @override
-  Future<Announcement> publishAnnouncement(Announcement announcement) async {
-    try {
-      return await primary.publishAnnouncement(announcement).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      debugPrint('ResilientAdminRepository.publishAnnouncement fallback: $e');
-      return await fallback.publishAnnouncement(announcement);
-    }
-  }
+  Future<Announcement> publishAnnouncement(Announcement announcement) =>
+      primary.publishAnnouncement(announcement);
 
   @override
-  Future<void> deleteAnnouncement(String announcementId) async {
-    try {
-      await primary.deleteAnnouncement(announcementId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      debugPrint('ResilientAdminRepository.deleteAnnouncement fallback: $e');
-      await fallback.deleteAnnouncement(announcementId);
-    }
-  }
+  Future<void> deleteAnnouncement(String announcementId) =>
+      primary.deleteAnnouncement(announcementId);
 
   @override
-  Future<List<UserProfile>> fetchStudents({String? collegeId, String? branch, int? semester, String? query}) async {
+  Future<List<UserProfile>> fetchStudents({
+    String? collegeId,
+    String? branch,
+    int? semester,
+    String? query,
+  }) async {
     List<UserProfile> students = [];
     try {
-      students = await primary
-          .fetchStudents(collegeId: collegeId, branch: branch, semester: semester, query: query)
-          .timeout(const Duration(seconds: 4));
+      students = await primary.fetchStudents(
+        collegeId: collegeId,
+        branch: branch,
+        semester: semester,
+        query: query,
+      );
     } catch (e) {
-      debugPrint('ResilientAdminRepository.fetchStudents primary note: $e');
+      debugPrint('ResilientAdminRepository.fetchStudents primary error: $e');
     }
 
     final localStudents = await _fetchLocalRegisteredStudents(
@@ -307,147 +203,74 @@ class ResilientAdminRepository implements AdminRepository {
   @override
   Future<void> updateUserRole(String userId, UserRole newRole) async {
     await _updateLocalProfileField(userId, (m) => m..['role'] = newRole.name);
-    try {
-      await primary.updateUserRole(userId, newRole).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.updateUserRole(userId, newRole);
-    }
+    return primary.updateUserRole(userId, newRole);
   }
 
   @override
   Future<void> updateStudentVerificationStatus(String userId, String status) async {
     await _updateLocalProfileField(userId, (m) => m..['verification_status'] = status);
-    try {
-      await primary.updateStudentVerificationStatus(userId, status).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.updateStudentVerificationStatus(userId, status);
-    }
+    return primary.updateStudentVerificationStatus(userId, status);
   }
 
   @override
   Future<void> toggleUserSuspension(String userId, bool isSuspended, {String? reason}) async {
-    await _updateLocalProfileField(userId, (m) => m..['is_suspended'] = isSuspended);
-    try {
-      await primary.toggleUserSuspension(userId, isSuspended, reason: reason).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.toggleUserSuspension(userId, isSuspended, reason: reason);
-    }
+    await _updateLocalProfileField(userId, (m) => m..['is_suspended'] = isSuspended..['suspension_reason'] = reason);
+    return primary.toggleUserSuspension(userId, isSuspended, reason: reason);
   }
 
   @override
-  Future<UserProfile> createStudentProfile(UserProfile profile) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('scholarsync_user_profile_${profile.id}', jsonEncode(profile.toJson()));
-    } catch (_) {}
-    try {
-      return await primary.createStudentProfile(profile).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.createStudentProfile(profile);
-    }
-  }
+  Future<UserProfile> createStudentProfile(UserProfile profile) =>
+      primary.createStudentProfile(profile);
 
   @override
-  Future<UserProfile> updateStudentProfile(UserProfile profile) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('scholarsync_user_profile_${profile.id}', jsonEncode(profile.toJson()));
-    } catch (_) {}
-    try {
-      return await primary.updateStudentProfile(profile).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.updateStudentProfile(profile);
-    }
-  }
+  Future<UserProfile> updateStudentProfile(UserProfile profile) =>
+      primary.updateStudentProfile(profile);
 
   @override
-  Future<void> deleteStudentProfile(String userId) async {
-    try {
-      await primary.deleteStudentProfile(userId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.deleteStudentProfile(userId);
-    }
-  }
+  Future<void> deleteStudentProfile(String userId) =>
+      primary.deleteStudentProfile(userId);
 
   @override
   Future<List<StudyNote>> fetchNotes({String? status, String? query}) async {
     try {
-      final res = await primary.fetchNotes(status: status, query: query).timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchNotes(status: status, query: query);
-      return res;
+      return await primary.fetchNotes(status: status, query: query);
     } catch (e) {
-      return await fallback.fetchNotes(status: status, query: query);
+      debugPrint('ResilientAdminRepository.fetchNotes error: $e');
+      return [];
     }
   }
 
   @override
-  Future<StudyNote> createStudyNote(StudyNote note) async {
-    try {
-      return await primary.createStudyNote(note).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.createStudyNote(note);
-    }
-  }
+  Future<StudyNote> createStudyNote(StudyNote note) => primary.createStudyNote(note);
 
   @override
-  Future<void> moderateNote(String noteId, String targetStatus, {String? reason}) async {
-    try {
-      await primary.moderateNote(noteId, targetStatus, reason: reason).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.moderateNote(noteId, targetStatus, reason: reason);
-    }
-  }
+  Future<void> moderateNote(String noteId, String targetStatus, {String? reason}) =>
+      primary.moderateNote(noteId, targetStatus, reason: reason);
 
   @override
-  Future<int> bulkModerateNotes(List<String> noteIds, String targetStatus, {String? reason}) async {
-    try {
-      return await primary.bulkModerateNotes(noteIds, targetStatus, reason: reason).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.bulkModerateNotes(noteIds, targetStatus, reason: reason);
-    }
-  }
+  Future<int> bulkModerateNotes(List<String> noteIds, String targetStatus, {String? reason}) =>
+      primary.bulkModerateNotes(noteIds, targetStatus, reason: reason);
 
   @override
-  Future<void> deleteStudyNote(String noteId) async {
-    try {
-      await primary.deleteStudyNote(noteId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.deleteStudyNote(noteId);
-    }
-  }
+  Future<void> deleteStudyNote(String noteId) => primary.deleteStudyNote(noteId);
 
   @override
   Future<List<ModerationReport>> fetchModerationReports({String? status, String? entityType}) async {
     try {
-      final res = await primary
-          .fetchModerationReports(status: status, entityType: entityType)
-          .timeout(const Duration(seconds: 4));
-      if (res.isEmpty) {
-        return await fallback.fetchModerationReports(status: status, entityType: entityType);
-      }
-      return res;
+      return await primary.fetchModerationReports(status: status, entityType: entityType);
     } catch (e) {
-      return await fallback.fetchModerationReports(status: status, entityType: entityType);
+      debugPrint('ResilientAdminRepository.fetchModerationReports error: $e');
+      return [];
     }
   }
 
   @override
-  Future<bool> resolveModerationReport(String reportId, String action, String notes) async {
-    try {
-      return await primary.resolveModerationReport(reportId, action, notes).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.resolveModerationReport(reportId, action, notes);
-    }
-  }
+  Future<bool> resolveModerationReport(String reportId, String action, String notes) =>
+      primary.resolveModerationReport(reportId, action, notes);
 
   @override
-  Future<ModerationContext> fetchReportContext(String reportId, {int contextCount = 3}) async {
-    try {
-      return await primary.fetchReportContext(reportId, contextCount: contextCount).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.fetchReportContext(reportId, contextCount: contextCount);
-    }
-  }
+  Future<ModerationContext> fetchReportContext(String reportId, {int contextCount = 3}) =>
+      primary.fetchReportContext(reportId, contextCount: contextCount);
 
   @override
   Future<bool> moderateUser({
@@ -456,317 +279,185 @@ class ResilientAdminRepository implements AdminRepository {
     int? durationMinutes,
     required String reason,
     String? roomId,
-  }) async {
-    try {
-      return await primary
-          .moderateUser(userId: userId, action: action, durationMinutes: durationMinutes, reason: reason, roomId: roomId)
-          .timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.moderateUser(
-          userId: userId, action: action, durationMinutes: durationMinutes, reason: reason, roomId: roomId);
-    }
-  }
+  }) =>
+      primary.moderateUser(
+        userId: userId,
+        action: action,
+        durationMinutes: durationMinutes,
+        reason: reason,
+        roomId: roomId,
+      );
 
   @override
-  Future<bool> moderateMessage({required String messageId, required String action, required String reason}) async {
-    try {
-      return await primary
-          .moderateMessage(messageId: messageId, action: action, reason: reason)
-          .timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.moderateMessage(messageId: messageId, action: action, reason: reason);
-    }
-  }
+  Future<bool> moderateMessage({required String messageId, required String action, required String reason}) =>
+      primary.moderateMessage(messageId: messageId, action: action, reason: reason);
 
   @override
   Future<List<AuditLogEntry>> fetchAuditLogs({int limit = 50}) async {
     try {
-      final res = await primary.fetchAuditLogs(limit: limit).timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchAuditLogs(limit: limit);
-      return res;
+      return await primary.fetchAuditLogs(limit: limit);
     } catch (e) {
-      return await fallback.fetchAuditLogs(limit: limit);
+      debugPrint('ResilientAdminRepository.fetchAuditLogs error: $e');
+      return [];
     }
   }
 
   @override
   Future<List<ChatRoom>> fetchChatRooms({String? type}) async {
     try {
-      final res = await primary.fetchChatRooms(type: type).timeout(const Duration(seconds: 4));
-      return res;
+      return await primary.fetchChatRooms(type: type);
     } catch (e) {
-      debugPrint('ResilientAdminRepository.fetchChatRooms falling back to mock: $e');
-      return await fallback.fetchChatRooms(type: type);
+      debugPrint('ResilientAdminRepository.fetchChatRooms error: $e');
+      return [];
     }
   }
 
   @override
-  Future<ChatRoom> createChatRoom(ChatRoom room) async {
-    try {
-      return await primary.createChatRoom(room).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.createChatRoom(room);
-    }
-  }
+  Future<ChatRoom> createChatRoom(ChatRoom room) => primary.createChatRoom(room);
 
   @override
-  Future<void> toggleRoomLock(String roomId, bool isLocked, {String? reason}) async {
-    try {
-      await primary.toggleRoomLock(roomId, isLocked, reason: reason).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.toggleRoomLock(roomId, isLocked, reason: reason);
-    }
-  }
+  Future<void> toggleRoomLock(String roomId, bool isLocked, {String? reason}) =>
+      primary.toggleRoomLock(roomId, isLocked, reason: reason);
 
   @override
-  Future<void> deleteChatRoom(String roomId) async {
-    try {
-      await primary.deleteChatRoom(roomId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.deleteChatRoom(roomId);
-    }
-  }
+  Future<void> deleteChatRoom(String roomId) => primary.deleteChatRoom(roomId);
 
   @override
   Future<List<ChatMessage>> fetchChatMessages(String roomId, {int limit = 50}) async {
     try {
-      final res = await primary.fetchChatMessages(roomId, limit: limit).timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchChatMessages(roomId, limit: limit);
-      return res;
+      return await primary.fetchChatMessages(roomId, limit: limit);
     } catch (e) {
-      return await fallback.fetchChatMessages(roomId, limit: limit);
+      debugPrint('ResilientAdminRepository.fetchChatMessages error: $e');
+      return [];
     }
   }
 
   @override
-  Future<ChatMessage> sendChatMessage(ChatMessage message) async {
-    try {
-      return await primary.sendChatMessage(message).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.sendChatMessage(message);
-    }
-  }
+  Future<ChatMessage> sendChatMessage(ChatMessage message) =>
+      primary.sendChatMessage(message);
 
   @override
-  Future<Map<String, dynamic>> toggleMessageReaction(String messageId, String userId, String reactionType) async {
-    try {
-      return await primary
-          .toggleMessageReaction(messageId, userId, reactionType)
-          .timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.toggleMessageReaction(messageId, userId, reactionType);
-    }
-  }
+  Future<Map<String, dynamic>> toggleMessageReaction(String messageId, String userId, String reactionType) =>
+      primary.toggleMessageReaction(messageId, userId, reactionType);
 
   @override
   Future<List<ChatMember>> fetchRoomMembers(String roomId) async {
     try {
-      final res = await primary.fetchRoomMembers(roomId).timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchRoomMembers(roomId);
-      return res;
+      return await primary.fetchRoomMembers(roomId);
     } catch (e) {
-      return await fallback.fetchRoomMembers(roomId);
+      debugPrint('ResilientAdminRepository.fetchRoomMembers error: $e');
+      return [];
     }
   }
 
   @override
-  Future<void> deleteChatMessage(String messageId) async {
-    try {
-      await primary.deleteChatMessage(messageId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.deleteChatMessage(messageId);
-    }
-  }
+  Future<void> deleteChatMessage(String messageId) => primary.deleteChatMessage(messageId);
 
   @override
   Future<List<AcademicCalendarEvent>> fetchCalendarEvents({String? eventType}) async {
     try {
-      final res = await primary.fetchCalendarEvents(eventType: eventType).timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchCalendarEvents(eventType: eventType);
-      return res;
+      return await primary.fetchCalendarEvents(eventType: eventType);
     } catch (e) {
-      return await fallback.fetchCalendarEvents(eventType: eventType);
+      debugPrint('ResilientAdminRepository.fetchCalendarEvents error: $e');
+      return [];
     }
   }
 
   @override
-  Future<AcademicCalendarEvent> createCalendarEvent(AcademicCalendarEvent event) async {
-    try {
-      return await primary.createCalendarEvent(event).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.createCalendarEvent(event);
-    }
-  }
+  Future<AcademicCalendarEvent> createCalendarEvent(AcademicCalendarEvent event) =>
+      primary.createCalendarEvent(event);
 
   @override
-  Future<void> deleteCalendarEvent(String eventId) async {
-    try {
-      await primary.deleteCalendarEvent(eventId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.deleteCalendarEvent(eventId);
-    }
-  }
+  Future<void> deleteCalendarEvent(String eventId) =>
+      primary.deleteCalendarEvent(eventId);
 
   @override
   Future<List<CampusEvent>> fetchCampusEvents({String? status, String? category}) async {
     try {
-      final res = await primary.fetchCampusEvents(status: status, category: category).timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchCampusEvents(status: status, category: category);
-      return res;
+      return await primary.fetchCampusEvents(status: status, category: category);
     } catch (e) {
-      return await fallback.fetchCampusEvents(status: status, category: category);
+      debugPrint('ResilientAdminRepository.fetchCampusEvents error: $e');
+      return [];
     }
   }
 
   @override
-  Future<CampusEvent> createCampusEvent(CampusEvent event) async {
-    try {
-      return await primary.createCampusEvent(event).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.createCampusEvent(event);
-    }
-  }
+  Future<CampusEvent> createCampusEvent(CampusEvent event) =>
+      primary.createCampusEvent(event);
 
   @override
-  Future<void> updateCampusEventStatus(String eventId, String status) async {
-    try {
-      await primary.updateCampusEventStatus(eventId, status).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.updateCampusEventStatus(eventId, status);
-    }
-  }
+  Future<void> updateCampusEventStatus(String eventId, String status) =>
+      primary.updateCampusEventStatus(eventId, status);
 
   @override
-  Future<void> deleteCampusEvent(String eventId) async {
-    try {
-      await primary.deleteCampusEvent(eventId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.deleteCampusEvent(eventId);
-    }
-  }
+  Future<void> deleteCampusEvent(String eventId) =>
+      primary.deleteCampusEvent(eventId);
 
   @override
   Future<List<MarketplaceListing>> fetchMarketplaceListings({String? status, String? category}) async {
     try {
-      final res = await primary
-          .fetchMarketplaceListings(status: status, category: category)
-          .timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchMarketplaceListings(status: status, category: category);
-      return res;
+      return await primary.fetchMarketplaceListings(status: status, category: category);
     } catch (e) {
-      return await fallback.fetchMarketplaceListings(status: status, category: category);
+      debugPrint('ResilientAdminRepository.fetchMarketplaceListings error: $e');
+      return [];
     }
   }
 
   @override
-  Future<MarketplaceListing> createMarketplaceListing(MarketplaceListing listing) async {
-    try {
-      return await primary.createMarketplaceListing(listing).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.createMarketplaceListing(listing);
-    }
-  }
+  Future<MarketplaceListing> createMarketplaceListing(MarketplaceListing listing) =>
+      primary.createMarketplaceListing(listing);
 
   @override
-  Future<void> updateMarketplaceListingStatus(String listingId, String status) async {
-    try {
-      await primary.updateMarketplaceListingStatus(listingId, status).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.updateMarketplaceListingStatus(listingId, status);
-    }
-  }
+  Future<void> updateMarketplaceListingStatus(String listingId, String status) =>
+      primary.updateMarketplaceListingStatus(listingId, status);
 
   @override
-  Future<void> deleteMarketplaceListing(String listingId) async {
-    try {
-      await primary.deleteMarketplaceListing(listingId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.deleteMarketplaceListing(listingId);
-    }
-  }
+  Future<void> deleteMarketplaceListing(String listingId) =>
+      primary.deleteMarketplaceListing(listingId);
 
   @override
   Future<List<StudentClub>> fetchClubs({String? status}) async {
     try {
-      final res = await primary.fetchClubs(status: status).timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchClubs(status: status);
-      return res;
+      return await primary.fetchClubs(status: status);
     } catch (e) {
-      return await fallback.fetchClubs(status: status);
+      debugPrint('ResilientAdminRepository.fetchClubs error: $e');
+      return [];
     }
   }
 
   @override
-  Future<StudentClub> createClub(StudentClub club) async {
-    try {
-      return await primary.createClub(club).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.createClub(club);
-    }
-  }
+  Future<StudentClub> createClub(StudentClub club) => primary.createClub(club);
 
   @override
-  Future<void> updateClubStatus(String clubId, String status) async {
-    try {
-      await primary.updateClubStatus(clubId, status).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.updateClubStatus(clubId, status);
-    }
-  }
+  Future<void> updateClubStatus(String clubId, String status) =>
+      primary.updateClubStatus(clubId, status);
 
   @override
-  Future<void> deleteClub(String clubId) async {
-    try {
-      await primary.deleteClub(clubId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.deleteClub(clubId);
-    }
-  }
+  Future<void> deleteClub(String clubId) => primary.deleteClub(clubId);
 
   @override
   Future<List<CommunityPost>> fetchCommunityPosts({String? status, String? category}) async {
     try {
-      final res = await primary.fetchCommunityPosts(status: status, category: category).timeout(const Duration(seconds: 4));
-      if (res.isEmpty) return await fallback.fetchCommunityPosts(status: status, category: category);
-      return res;
+      return await primary.fetchCommunityPosts(status: status, category: category);
     } catch (e) {
-      return await fallback.fetchCommunityPosts(status: status, category: category);
+      debugPrint('ResilientAdminRepository.fetchCommunityPosts error: $e');
+      return [];
     }
   }
 
   @override
-  Future<CommunityPost> createCommunityPost(CommunityPost post) async {
-    try {
-      return await primary.createCommunityPost(post).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      return await fallback.createCommunityPost(post);
-    }
-  }
+  Future<CommunityPost> createCommunityPost(CommunityPost post) =>
+      primary.createCommunityPost(post);
 
   @override
-  Future<void> updateCommunityPostStatus(String postId, String status) async {
-    try {
-      await primary.updateCommunityPostStatus(postId, status).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.updateCommunityPostStatus(postId, status);
-    }
-  }
+  Future<void> updateCommunityPostStatus(String postId, String status) =>
+      primary.updateCommunityPostStatus(postId, status);
 
   @override
-  Future<void> togglePinCommunityPost(String postId, bool isPinned) async {
-    try {
-      await primary.togglePinCommunityPost(postId, isPinned).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.togglePinCommunityPost(postId, isPinned);
-    }
-  }
+  Future<void> togglePinCommunityPost(String postId, bool isPinned) =>
+      primary.togglePinCommunityPost(postId, isPinned);
 
   @override
-  Future<void> deleteCommunityPost(String postId) async {
-    try {
-      await primary.deleteCommunityPost(postId).timeout(const Duration(seconds: 4));
-    } catch (e) {
-      await fallback.deleteCommunityPost(postId);
-    }
-  }
+  Future<void> deleteCommunityPost(String postId) =>
+      primary.deleteCommunityPost(postId);
 }

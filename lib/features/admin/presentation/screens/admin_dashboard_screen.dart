@@ -16,6 +16,8 @@ class AdminDashboardScreen extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final admin = context.watch<AdminProvider>();
     final analytics = admin.analytics;
+    final pendingStudentsCount = admin.students.where((s) => s.verificationStatus == 'pending_verification').length;
+    final totalPendingActions = analytics.pendingReports + analytics.pendingNotes + pendingStudentsCount;
 
     return RefreshIndicator(
       onRefresh: () => admin.loadAllAdminData(),
@@ -143,25 +145,89 @@ class AdminDashboardScreen extends StatelessWidget {
                   letterSpacing: -0.2,
                 ),
               ),
-              if (analytics.pendingReports > 0 || analytics.pendingNotes > 0)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.warning.withValues(alpha: 0.15),
+              if (totalPendingActions > 0)
+                Tooltip(
+                  message: 'Click to view action breakdown',
+                  child: InkWell(
+                    onTap: () => _showPendingActionsDialog(context, admin, pendingStudentsCount),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
-                  ),
-                  child: Text(
-                    '${analytics.pendingReports + analytics.pendingNotes} PENDING ACTIONS',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.warning,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.warning.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: AppColors.warning.withValues(alpha: 0.4)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.info_outline_rounded, size: 13, color: AppColors.warning),
+                          const SizedBox(width: 4),
+                          Text(
+                            '$totalPendingActions PENDING ACTIONS',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.warning,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
             ],
           ),
+
+          // Explicit Pending Action Banner explaining exactly what requires attention
+          if (totalPendingActions > 0) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1C1917),
+                borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+                border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.warning_amber_rounded, size: 16, color: Color(0xFFF59E0B)),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Attention Needed ($totalPendingActions item${totalPendingActions > 1 ? 's' : ''}):',
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xFFF59E0B)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (pendingStudentsCount > 0)
+                    _buildInlinePendingRow(
+                      icon: Icons.badge_outlined,
+                      title: '$pendingStudentsCount Student ID card(s) awaiting verification',
+                      actionTitle: 'Verify',
+                      onTap: () => context.go('/admin/students'),
+                    ),
+                  if (analytics.pendingReports > 0)
+                    _buildInlinePendingRow(
+                      icon: Icons.gavel_rounded,
+                      title: '${analytics.pendingReports} Moderation report(s) on messages/users',
+                      actionTitle: 'Review',
+                      onTap: () => context.go('/admin/moderation'),
+                    ),
+                  if (analytics.pendingNotes > 0)
+                    _buildInlinePendingRow(
+                      icon: Icons.folder_shared_outlined,
+                      title: '${analytics.pendingNotes} Study document(s) uploaded awaiting review',
+                      actionTitle: 'Approve',
+                      onTap: () => context.go('/admin/notes'),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 14),
 
           // 6-Card KPI Grid
@@ -601,6 +667,120 @@ class AdminDashboardScreen extends StatelessWidget {
                 );
               },
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInlinePendingRow({
+    required IconData icon,
+    required String title,
+    required String actionTitle,
+    required VoidCallback onTap,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: Colors.white70),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 12, color: Colors.white),
+            ),
+          ),
+          InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(6),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+              ),
+              child: Text(
+                actionTitle,
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFF59E0B)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showPendingActionsDialog(BuildContext context, AdminProvider admin, int pendingStudentsCount) {
+    final analytics = admin.analytics;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF141418),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
+          side: const BorderSide(color: Color(0xFF27272A)),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.pending_actions_rounded, color: AppColors.warning, size: 22),
+            SizedBox(width: 8),
+            Text('Pending Action Items', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (pendingStudentsCount > 0)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.badge_rounded, color: Color(0xFF38BDF8)),
+                title: Text('$pendingStudentsCount Student ID Verification(s)', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                subtitle: const Text('Students registered awaiting ID verification', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                trailing: FilledButton.tonal(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    context.go('/admin/students');
+                  },
+                  child: const Text('Review'),
+                ),
+              ),
+            if (analytics.pendingReports > 0)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.gavel_rounded, color: AppColors.error),
+                title: Text('${analytics.pendingReports} Moderation Report(s)', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                subtitle: const Text('User reported message or behavior violation', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                trailing: FilledButton.tonal(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    context.go('/admin/moderation');
+                  },
+                  child: const Text('Review'),
+                ),
+              ),
+            if (analytics.pendingNotes > 0)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.folder_shared_rounded, color: Color(0xFFF97316)),
+                title: Text('${analytics.pendingNotes} Study Note(s)', style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+                subtitle: const Text('Uploaded documents awaiting admin approval', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                trailing: FilledButton.tonal(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    context.go('/admin/notes');
+                  },
+                  child: const Text('Review'),
+                ),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
         ],
       ),
     );

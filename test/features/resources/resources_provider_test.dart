@@ -37,12 +37,17 @@ class MockResourcesRepository implements ResourcesRepository {
     required String userId,
     required String attachmentId,
     String? subjectId,
+    String? title,
+    String? filePath,
+    String? roomId,
   }) async {
     saved.add({
       'id': 'bookmark-${saved.length + 1}',
       'user_id': userId,
       'attachment_id': attachmentId,
       'subject_id': subjectId,
+      'title': title,
+      'file_path': filePath,
       'saved_at': DateTime.now().toIso8601String(),
     });
   }

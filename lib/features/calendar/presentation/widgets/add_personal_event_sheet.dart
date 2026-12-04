@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_dimensions.dart';
+import '../../../../core/services/notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/app_button.dart';
 import '../../../../core/widgets/app_text_field.dart';
@@ -25,6 +26,11 @@ class _AddPersonalEventSheetState extends State<AddPersonalEventSheet> {
   late TextEditingController _descController;
   late DateTime _selectedDate;
   String _eventType = 'deadline';
+  bool _enableReminder = true;
+  TimeOfDay _reminderTime = TimeOfDay.fromDateTime(
+    DateTime.now().add(const Duration(minutes: 15)),
+  );
+  int _minutesBefore = 0;
 
   @override
   void initState() {
@@ -41,17 +47,46 @@ class _AddPersonalEventSheetState extends State<AddPersonalEventSheet> {
     super.dispose();
   }
 
+  Future<void> _pickReminderTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _reminderTime,
+    );
+    if (picked != null && mounted) {
+      setState(() => _reminderTime = picked);
+    }
+  }
+
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
+
+    final eventDateTime = DateTime(
+      _selectedDate.year,
+      _selectedDate.month,
+      _selectedDate.day,
+      _reminderTime.hour,
+      _reminderTime.minute,
+    );
 
     final event = AcademicCalendarEvent(
       id: '',
       title: _titleController.text.trim(),
       description: _descController.text.trim().isEmpty ? null : _descController.text.trim(),
       eventType: _eventType,
-      startDate: _selectedDate,
+      startDate: eventDateTime,
       createdAt: DateTime.now(),
     );
+
+    if (_enableReminder) {
+      final alertAt = eventDateTime.subtract(Duration(minutes: _minutesBefore));
+      NotificationService.instance.scheduleAlert(
+        id: ('personal_${event.title}_${eventDateTime.millisecondsSinceEpoch}').hashCode & 0x7fffffff,
+        title: 'Reminder: ${event.title}',
+        body: event.description ?? 'Scheduled for ${_reminderTime.format(context)}',
+        scheduledAt: alertAt,
+        payload: '/calendar',
+      );
+    }
 
     widget.onEventAdded(event);
     Navigator.of(context).pop();
@@ -141,6 +176,52 @@ class _AddPersonalEventSheetState extends State<AddPersonalEventSheet> {
                 maxLines: 2,
                 prefixIcon: Icons.notes_rounded,
               ),
+              const SizedBox(height: 12),
+
+              // Alert Reminder Time Picker
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Schedule Alert Notification', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                subtitle: Text(
+                  _enableReminder
+                      ? 'Notify at ${_reminderTime.format(context)}${_minutesBefore > 0 ? ' ($_minutesBefore min before)' : ''}'
+                      : 'No notification reminder',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                value: _enableReminder,
+                onChanged: (val) => setState(() => _enableReminder = val),
+              ),
+              if (_enableReminder) ...[
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _pickReminderTime,
+                      icon: const Icon(Icons.access_time_rounded, size: 16),
+                      label: Text(_reminderTime.format(context)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [0, 15, 60].map((mins) {
+                            final selected = _minutesBefore == mins;
+                            final label = mins == 0 ? 'At time' : '${mins}m before';
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ChoiceChip(
+                                label: Text(label, style: const TextStyle(fontSize: 11)),
+                                selected: selected,
+                                onSelected: (_) => setState(() => _minutesBefore = mins),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 20),
 
               // Submit Button

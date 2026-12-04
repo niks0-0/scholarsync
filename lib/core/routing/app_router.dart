@@ -18,6 +18,7 @@ import '../../features/admin/presentation/screens/admin_events_screen.dart';
 import '../../features/admin/presentation/screens/admin_marketplace_screen.dart';
 import '../../features/admin/presentation/screens/admin_clubs_screen.dart';
 import '../../features/admin/presentation/screens/admin_community_screen.dart';
+import '../config/app_config_provider.dart';
 import '../../features/auth/auth_provider.dart';
 import '../../features/auth/presentation/screens/forgot_password_screen.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
@@ -48,6 +49,7 @@ final GoRouter appRouter = GoRouter(
   debugLogDiagnostics: false,
   redirect: (BuildContext context, GoRouterState state) {
     final auth = context.read<AuthProvider>();
+    final appConfig = context.read<AppConfigProvider>();
     final profileProvider = context.read<ProfileProvider>();
     final profile = profileProvider.profile;
     final firebaseUser = FirebaseAuth.instance.currentUser;
@@ -89,12 +91,19 @@ final GoRouter appRouter = GoRouter(
     final isDemoStudentEmail = cleanEmail == 'student@scholarsync.com' ||
         cleanEmail == 'student' ||
         cleanEmail.startsWith('student@');
-    final isUserWhitelisted = isDemoStudentEmail ||
-        cleanEmail == 'nikmahant5@gmail.com' ||
-        cleanEmail == 'technik22422@gmail.com';
     final isAdminUser = isKnownAdminEmail ||
         (role != null && (role.isAdmin || role.canManageCurriculum));
-    final isOnboardingDone = (profile?.onboardingCompleted ?? false) || isUserWhitelisted;
+    final isOnboardingDone = (profile?.onboardingCompleted ?? false) || isDemoStudentEmail;
+    final isGoogleUser = profile?.authProvider == 'google.com' ||
+        (firebaseUser?.providerData.any((p) => p.providerId == 'google.com') ?? false);
+    final isEmailVerified = (auth.currentUser?.isEmailVerified ?? false) ||
+        (firebaseUser?.emailVerified ?? false) ||
+        isGoogleUser;
+    final needsEmailVerification = isAuth &&
+        !isAdminUser &&
+        !isDemoStudentEmail &&
+        appConfig.requireEmailVerification &&
+        !isEmailVerified;
 
     // 1. Guard: Unauthenticated user accessing protected routes or /admin -> redirect to /welcome
     // If auth is actively restoring session or loading, hold on protected route rather than kicking to welcome
@@ -123,8 +132,13 @@ final GoRouter appRouter = GoRouter(
       }
     }
 
-    // 5. Guard: Authenticated student user with onboardingCompleted == true accessing /onboarding or login flow -> redirect to /home
-    if (isAuth && !isAdminUser && isOnboardingDone && (path == '/onboarding' || publicAuthRoutes.contains(path))) {
+    // 4.5. Guard: Enforce Firebase email verification after onboarding when enabled
+    if (needsEmailVerification && isOnboardingDone && path != '/verify-email') {
+      return '/verify-email';
+    }
+
+    // 5. Guard: Authenticated, verified student user with onboardingCompleted == true accessing /onboarding or login flow -> redirect to /home
+    if (isAuth && !isAdminUser && isOnboardingDone && !needsEmailVerification && (path == '/onboarding' || publicAuthRoutes.contains(path))) {
       return '/home';
     }
 

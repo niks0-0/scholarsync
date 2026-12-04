@@ -33,6 +33,17 @@ class MockCalendarRepository implements CalendarRepository {
   }
 
   @override
+  Stream<List<AcademicCalendarEvent>> streamAcademicCalendarEvents({
+    String? eventType,
+  }) {
+    return Stream.value(
+      eventType != null && eventType.isNotEmpty
+          ? events.where((e) => e.eventType == eventType).toList()
+          : List.from(events),
+    );
+  }
+
+  @override
   Future<AcademicCalendarEvent> addPersonalEvent(
       AcademicCalendarEvent event) async {
     events.add(event);

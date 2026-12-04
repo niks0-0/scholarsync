@@ -1,75 +1,12 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../domain/models/leaderboard_models.dart';
+import '../domain/services/points_engine.dart';
 import '../data/repositories/leaderboard_repository.dart';
 
 class LeaderboardProvider extends ChangeNotifier {
   LeaderboardProvider({LeaderboardRepository? repository})
-      : _repository = repository ?? SupabaseLeaderboardRepository() {
-    _initDefaults();
-  }
-
-  void _initDefaults() {
-    _entries = const [
-      LeaderboardEntry(
-        id: 'u1',
-        userId: 'uid_1',
-        displayName: 'Aarav Sharma',
-        score: 3840,
-        rank: 1,
-        previousRank: 1,
-        badgeTitle: 'Legend',
-        badgeTier: BadgeTier.legend,
-        collegeName: 'MIT Engineering',
-        departmentName: 'Computer Science',
-        semester: 6,
-        streakDays: 45,
-      ),
-      LeaderboardEntry(
-        id: 'u2',
-        userId: 'uid_2',
-        displayName: 'Ananya Iyer',
-        score: 3410,
-        rank: 2,
-        previousRank: 3,
-        badgeTitle: 'Diamond Scholar',
-        badgeTier: BadgeTier.diamond,
-        collegeName: 'MIT Engineering',
-        departmentName: 'Information Technology',
-        semester: 4,
-        streakDays: 32,
-      ),
-      LeaderboardEntry(
-        id: 'u3',
-        userId: 'uid_3',
-        displayName: 'Rohan Verma',
-        score: 2980,
-        rank: 3,
-        previousRank: 2,
-        badgeTitle: 'Platinum Scholar',
-        badgeTier: BadgeTier.platinum,
-        collegeName: 'National Institute',
-        departmentName: 'Electronics',
-        semester: 4,
-        streakDays: 28,
-      ),
-      LeaderboardEntry(
-        id: 'u_curr',
-        userId: 'my_uid',
-        displayName: 'You (Scholar)',
-        score: 1850,
-        rank: 4,
-        previousRank: 6,
-        badgeTitle: 'Gold Scholar',
-        badgeTier: BadgeTier.gold,
-        collegeName: 'MIT Engineering',
-        departmentName: 'Computer Science',
-        semester: 4,
-        streakDays: 14,
-        isCurrentUser: true,
-      ),
-    ];
-    _currentUserEntry = _entries[3];
-  }
+      : _repository = repository ?? SupabaseLeaderboardRepository();
 
   final LeaderboardRepository _repository;
 
@@ -83,6 +20,9 @@ class LeaderboardProvider extends ChangeNotifier {
   List<LeaderboardEntry> _entries = [];
   LeaderboardEntry? _currentUserEntry;
   List<BadgeItem> _userBadges = [];
+  StreamSubscription<List<LeaderboardEntry>>? _leaderboardSub;
+  Timer? _pollTimer;
+  final Map<PointActionType, DateTime> _lastActionTime = {};
 
   // Getters
   LeaderboardType get selectedType => _selectedType;
@@ -144,12 +84,117 @@ class LeaderboardProvider extends ChangeNotifier {
         );
         _userBadges = await _repository.getUserBadges(currentUid);
       }
+
+      // Subscribe to live Realtime updates on leaderboard_entries
+      await _leaderboardSub?.cancel();
+      _leaderboardSub = _repository
+          .streamLeaderboard(
+            type: _selectedType,
+            scope: _selectedScope,
+            collegeId: collegeId,
+            departmentId: departmentId,
+            currentUid: currentUid,
+          )
+          .listen(
+            (_) async {
+              final merged = await _repository.getLeaderboard(
+                type: _selectedType,
+                timeframe: _selectedTimeframe,
+                scope: _selectedScope,
+                collegeId: collegeId,
+                departmentId: departmentId,
+                currentUid: currentUid,
+              );
+              if (merged.isNotEmpty) {
+                _entries = merged;
+                if (currentUid != null) {
+                  for (final entry in merged) {
+                    if (entry.userId == currentUid) {
+                      _currentUserEntry = entry;
+                      break;
+                    }
+                  }
+                }
+                notifyListeners();
+              }
+            },
+            onError: (e) {
+              debugPrint('Leaderboard stream fallback to polling: $e');
+              _leaderboardSub?.cancel();
+              _leaderboardSub = null;
+              _pollTimer ??= Timer.periodic(const Duration(seconds: 12), (_) async {
+                try {
+                  final latest = await _repository.getLeaderboard(
+                    type: _selectedType,
+                    timeframe: _selectedTimeframe,
+                    scope: _selectedScope,
+                    collegeId: collegeId,
+                    departmentId: departmentId,
+                    currentUid: currentUid,
+                  );
+                  if (latest.isNotEmpty) {
+                    _entries = latest;
+                    if (currentUid != null) {
+                      for (final entry in latest) {
+                        if (entry.userId == currentUid) {
+                          _currentUserEntry = entry;
+                          break;
+                        }
+                      }
+                    }
+                    notifyListeners();
+                  }
+                } catch (_) {}
+              });
+            },
+          );
     } catch (e) {
       _errorMessage = 'Failed to load leaderboard: $e';
     } finally {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  /// Awards gamification points to [uid] with anti-cheat cooldown enforcement.
+  Future<void> recordPoints({
+    required String uid,
+    String? displayName,
+    required PointActionType action,
+    LeaderboardType category = LeaderboardType.academic,
+    String? idempotencyKey,
+    String? collegeId,
+    String? collegeName,
+    String? departmentName,
+    int? semester,
+    String? avatarUrl,
+  }) async {
+    final now = DateTime.now();
+    final last = _lastActionTime[action];
+    if (last != null &&
+        now.difference(last).inSeconds < PointsEngine.actionCooldownSeconds) {
+      return;
+    }
+    _lastActionTime[action] = now;
+    await _repository.awardPoints(
+      uid: uid,
+      displayName: displayName,
+      action: action,
+      category: category,
+      idempotencyKey: idempotencyKey,
+      collegeId: collegeId,
+      collegeName: collegeName,
+      departmentName: departmentName,
+      semester: semester,
+      avatarUrl: avatarUrl,
+    );
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _leaderboardSub?.cancel();
+    super.dispose();
   }
 
   void setType(LeaderboardType type, {String? currentUid}) {

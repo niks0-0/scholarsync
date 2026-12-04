@@ -45,6 +45,9 @@ dependencies:
 
   # Local Personalization Storage
   shared_preferences: ^2.2.2
+  file_picker: ^13.4.1
+  flutter_local_notifications: ^23.0.4
+  timezone: ^0.11.2
 
 dev_dependencies:
   flutter_test:

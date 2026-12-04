@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../admin/domain/models/academic_calendar_event.dart';
 import '../data/repositories/supabase_calendar_repository.dart';
@@ -21,6 +22,10 @@ class CalendarProvider extends ChangeNotifier {
   List<AcademicCalendarEvent> _events = [];
   bool _isLoading = false;
   String? _error;
+  StreamSubscription<List<AcademicCalendarEvent>>? _calendarSub;
+  Timer? _pollTimer;
+  final StreamController<AcademicCalendarEvent> _liveAlertController =
+      StreamController<AcademicCalendarEvent>.broadcast();
 
   DateTime get selectedDate => _selectedDate;
   DateTime get focusedMonth => _focusedMonth;
@@ -29,6 +34,24 @@ class CalendarProvider extends ChangeNotifier {
   List<AcademicCalendarEvent> get events => _events;
   bool get isLoading => _isLoading;
   String? get error => _error;
+  Stream<AcademicCalendarEvent> get liveAlertStream => _liveAlertController.stream;
+
+  /// Events occurring today or starting within the next 48 hours.
+  List<AcademicCalendarEvent> get upcomingAlerts {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final windowEnd = today.add(const Duration(days: 2));
+    return _events.where((event) {
+      final start = DateTime(event.startDate.year, event.startDate.month, event.startDate.day);
+      final end = event.endDate != null
+          ? DateTime(event.endDate!.year, event.endDate!.month, event.endDate!.day)
+          : start;
+      final isActiveToday = !today.isBefore(start) && !today.isAfter(end);
+      final isStartingSoon = !start.isBefore(today) && !start.isAfter(windowEnd);
+      return isActiveToday || isStartingSoon;
+    }).toList()
+      ..sort((a, b) => a.startDate.compareTo(b.startDate));
+  }
 
   void _initializeDates() {
     final now = DateTime.now();
@@ -48,6 +71,49 @@ class CalendarProvider extends ChangeNotifier {
         eventType: _selectedCategory == 'all' ? null : _selectedCategory,
       );
       _events = fetched;
+
+      // Subscribe to live Realtime updates on academic_calendar
+      await _calendarSub?.cancel();
+      final knownIds = _events.map((e) => e.id).toSet();
+      _calendarSub = _repository
+          .streamAcademicCalendarEvents(
+            eventType: _selectedCategory == 'all' ? null : _selectedCategory,
+          )
+          .listen(
+            (liveEvents) {
+              if (liveEvents.isEmpty && _events.isNotEmpty) return;
+              for (final ev in liveEvents) {
+                if (!knownIds.contains(ev.id)) {
+                  knownIds.add(ev.id);
+                  _liveAlertController.add(ev);
+                }
+              }
+              _events = liveEvents;
+              notifyListeners();
+            },
+            onError: (e) {
+              debugPrint('Calendar stream fallback to polling: $e');
+              _calendarSub?.cancel();
+              _calendarSub = null;
+              _pollTimer ??= Timer.periodic(const Duration(seconds: 12), (_) async {
+                try {
+                  final latest = await _repository.getAcademicCalendarEvents(
+                    branch: branch,
+                    semester: semester,
+                    eventType: _selectedCategory == 'all' ? null : _selectedCategory,
+                  );
+                  for (final ev in latest) {
+                    if (!knownIds.contains(ev.id)) {
+                      knownIds.add(ev.id);
+                      _liveAlertController.add(ev);
+                    }
+                  }
+                  _events = latest;
+                  notifyListeners();
+                } catch (_) {}
+              });
+            },
+          );
     } catch (e) {
       _error = 'Failed to load calendar events: $e';
     } finally {
@@ -136,5 +202,13 @@ class CalendarProvider extends ChangeNotifier {
       _error = 'Failed to delete event: $e';
       notifyListeners();
     }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    _calendarSub?.cancel();
+    _liveAlertController.close();
+    super.dispose();
   }
 }

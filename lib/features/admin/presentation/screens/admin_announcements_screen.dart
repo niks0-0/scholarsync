@@ -294,7 +294,11 @@ class _CreateAnnouncementSheetState extends State<_CreateAnnouncementSheet> {
       Navigator.pop(context);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(success ? 'Announcement broadcasted!' : 'Failed to publish announcement'),
+          content: Text(
+            success
+                ? 'Announcement broadcasted!'
+                : (provider.errorMessage ?? 'Failed to publish announcement'),
+          ),
           backgroundColor: success ? AppColors.success : AppColors.error,
         ),
       );

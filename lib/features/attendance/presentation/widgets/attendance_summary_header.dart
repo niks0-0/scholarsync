@@ -22,9 +22,12 @@ class AttendanceSummaryHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final safePercentage = (overallPercentage.isNaN || overallPercentage.isInfinite) ? 100.0 : overallPercentage;
-    final isSafe = safePercentage >= 75.0;
-    final statusColor = isSafe ? const Color(0xFF10B981) : const Color(0xFFEF4444);
+    final safePercentage = (overallPercentage.isNaN || overallPercentage.isInfinite) ? 0.0 : overallPercentage;
+    final hasClasses = totalClasses > 0;
+    final isSafe = hasClasses && safePercentage >= 75.0;
+    final statusColor = !hasClasses
+        ? theme.colorScheme.onSurfaceVariant
+        : (isSafe ? const Color(0xFF10B981) : const Color(0xFFEF4444));
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -95,7 +98,9 @@ class AttendanceSummaryHeader extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            isSafe ? 'Attendance Satisfied' : 'Attendance At Risk',
+                            !hasClasses
+                                ? 'No Classes Marked Yet'
+                                : (isSafe ? 'Attendance Satisfied' : 'Attendance At Risk'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleSmall?.copyWith(

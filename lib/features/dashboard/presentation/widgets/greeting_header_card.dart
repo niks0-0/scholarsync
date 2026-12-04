@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/services/theme_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../notifications/presentation/notification_provider.dart';
 import '../../../../core/widgets/student_avatar.dart';
 import '../../../auth/auth_provider.dart';
 import '../../../profile/presentation/profile_provider.dart';
@@ -133,26 +134,32 @@ class GreetingHeaderCard extends StatelessWidget {
               const Spacer(),
               Semantics(
                 label: 'View Notifications',
-                child: Stack(
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.notifications_outlined),
-                      tooltip: 'Notifications',
-                      onPressed: () => context.push('/notifications'),
-                    ),
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: const BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
+                child: Builder(
+                  builder: (context) {
+                    final unreadCount = context.watch<NotificationProvider>().unreadCount;
+                    return Stack(
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.notifications_outlined),
+                          tooltip: 'Notifications',
+                          onPressed: () => context.push('/notifications'),
                         ),
-                      ),
-                    ),
-                  ],
+                        if (unreadCount > 0)
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: Container(
+                              width: 8,
+                              height: 8,
+                              decoration: const BoxDecoration(
+                                color: AppColors.primary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ],

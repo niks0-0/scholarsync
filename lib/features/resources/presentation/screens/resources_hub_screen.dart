@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/constants/app_dimensions.dart';
+import '../../../../core/services/supabase_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/utils/url_launcher_helper.dart';
+import '../../../admin/domain/models/chat_room.dart';
 import '../../../auth/auth_provider.dart';
+import '../../../chat/presentation/chat_provider.dart';
+import '../../../chat/presentation/screens/chat_room_screen.dart';
 import 'package:scholarsync/features/resources/presentation/resources_provider.dart';
 
 /// Complete Student Academic Resources & Study Notes Hub.
@@ -39,30 +44,22 @@ class _ResourcesHubScreenState extends State<ResourcesHubScreen> with SingleTick
     super.dispose();
   }
 
-  Future<void> _openDocument(String url, {String? attachmentId}) async {
+  Future<void> _openDocument(String url, {String? attachmentId, String? title}) async {
     if (url.isEmpty) return;
-    final uri = Uri.tryParse(url);
-    if (uri != null) {
-      final user = context.read<AuthProvider>().currentUser;
-      if (user != null && attachmentId != null) {
-        context.read<ResourcesProvider>().recordDownload(
-              userId: user.uid,
-              attachmentId: attachmentId,
-            );
-      }
-      if (await canLaunchUrl(uri)) {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      } else {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Cannot open document URL.'),
-              backgroundColor: AppColors.error,
-            ),
-          );
-        }
-      }
+    String resolvedUrl = url;
+    if (!resolvedUrl.startsWith('http://') && !resolvedUrl.startsWith('https://')) {
+      resolvedUrl = SupabaseService.instance.client.storage.from('study-notes').getPublicUrl(url);
     }
+
+    final user = context.read<AuthProvider>().currentUser;
+    if (user != null && attachmentId != null) {
+      context.read<ResourcesProvider>().recordDownload(
+            userId: user.uid,
+            attachmentId: attachmentId,
+          );
+    }
+
+    await UrlLauncherHelper.openDocument(context, resolvedUrl, title: title);
   }
 
   @override
@@ -181,6 +178,12 @@ class _ResourcesHubScreenState extends State<ResourcesHubScreen> with SingleTick
                             separatorBuilder: (_, __) => const SizedBox(height: 10),
                             itemBuilder: (ctx, i) {
                               final note = filteredNotes[i];
+                              final isImg = note.title.toLowerCase().endsWith('.png') ||
+                                  note.title.toLowerCase().endsWith('.jpg') ||
+                                  note.title.toLowerCase().endsWith('.jpeg') ||
+                                  note.title.toLowerCase().endsWith('.webp') ||
+                                  note.fileUrl.toLowerCase().contains('.png') ||
+                                  note.fileUrl.toLowerCase().contains('.jpg');
                               return Card(
                                 color: isDark ? AppColors.darkSurface : Colors.white,
                                 elevation: 0,
@@ -191,13 +194,18 @@ class _ResourcesHubScreenState extends State<ResourcesHubScreen> with SingleTick
                                   ),
                                 ),
                                 child: ListTile(
+                                  onTap: () => _openDocument(note.fileUrl, attachmentId: note.id, title: note.title),
                                   leading: Container(
                                     padding: const EdgeInsets.all(10),
                                     decoration: BoxDecoration(
                                       color: AppColors.primary.withValues(alpha: 0.12),
                                       borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
                                     ),
-                                    child: const Icon(Icons.picture_as_pdf_rounded, color: AppColors.primary, size: 24),
+                                    child: Icon(
+                                      isImg ? Icons.image_rounded : Icons.picture_as_pdf_rounded,
+                                      color: AppColors.primary,
+                                      size: 24,
+                                    ),
                                   ),
                                   title: Text(
                                     note.title,
@@ -214,7 +222,7 @@ class _ResourcesHubScreenState extends State<ResourcesHubScreen> with SingleTick
                                   ),
                                   trailing: IconButton(
                                     icon: const Icon(Icons.download_rounded, color: AppColors.primary),
-                                    onPressed: () => _openDocument(note.fileUrl, attachmentId: note.id),
+                                    onPressed: () => _openDocument(note.fileUrl, attachmentId: note.id, title: note.title),
                                     tooltip: 'Download / View',
                                   ),
                                 ),
@@ -259,8 +267,14 @@ class _ResourcesHubScreenState extends State<ResourcesHubScreen> with SingleTick
                         itemBuilder: (ctx, i) {
                           final item = savedList[i];
                           final att = item['chatroom_attachments'] as Map<String, dynamic>?;
-                          final fileName = att?['file_name']?.toString() ?? 'Study Resource';
-                          final path = att?['storage_path']?.toString() ?? '';
+                          final fileName = item['title']?.toString() ?? att?['file_name']?.toString() ?? 'Study Resource';
+                          final path = item['file_path']?.toString() ?? att?['storage_path']?.toString() ?? '';
+                          final isImg = fileName.toLowerCase().endsWith('.png') ||
+                              fileName.toLowerCase().endsWith('.jpg') ||
+                              fileName.toLowerCase().endsWith('.jpeg') ||
+                              fileName.toLowerCase().endsWith('.webp') ||
+                              path.toLowerCase().contains('.png') ||
+                              path.toLowerCase().contains('.jpg');
 
                           return Card(
                             color: isDark ? AppColors.darkSurface : Colors.white,
@@ -272,13 +286,18 @@ class _ResourcesHubScreenState extends State<ResourcesHubScreen> with SingleTick
                               ),
                             ),
                             child: ListTile(
+                              onTap: () => _openDocument(path, attachmentId: item['attachment_id']?.toString(), title: fileName),
                               leading: Container(
                                 padding: const EdgeInsets.all(10),
                                 decoration: BoxDecoration(
                                   color: AppColors.secondary.withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
                                 ),
-                                child: const Icon(Icons.bookmark_added_rounded, color: AppColors.secondary, size: 24),
+                                child: Icon(
+                                  isImg ? Icons.image_rounded : Icons.bookmark_added_rounded,
+                                  color: AppColors.secondary,
+                                  size: 24,
+                                ),
                               ),
                               title: Text(
                                 fileName,
@@ -291,8 +310,45 @@ class _ResourcesHubScreenState extends State<ResourcesHubScreen> with SingleTick
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
+                                    icon: const Icon(Icons.chat_bubble_outline_rounded, color: AppColors.primary),
+                                    tooltip: 'View in Chatroom',
+                                    onPressed: () async {
+                                      final roomId = (item['notes']?.toString().startsWith('room:') == true)
+                                          ? item['notes'].toString().replaceFirst('room:', '')
+                                          : (item['room_id']?.toString() ??
+                                              (item['chatroom_attachments'] as Map<String, dynamic>?)?['room_id']?.toString());
+
+                                      final chatProvider = context.read<ChatProvider>();
+                                      ChatRoom? room;
+                                      if (roomId != null && chatProvider.rooms.isNotEmpty) {
+                                        room = chatProvider.rooms.where((r) => r.id == roomId).firstOrNull;
+                                      }
+                                      if (room == null && roomId != null) {
+                                        try {
+                                          final client = SupabaseService.instance.client;
+                                          final res = await client.from('chat_rooms').select().eq('id', roomId).maybeSingle();
+                                          if (res != null) {
+                                            room = ChatRoom.fromJson(res);
+                                          }
+                                        } catch (_) {}
+                                      }
+
+                                      if (context.mounted) {
+                                        if (room != null) {
+                                          Navigator.of(context).push(
+                                            MaterialPageRoute(
+                                              builder: (_) => ChatRoomScreen(room: room!),
+                                            ),
+                                          );
+                                        } else {
+                                          context.go('/community');
+                                        }
+                                      }
+                                    },
+                                  ),
+                                  IconButton(
                                     icon: const Icon(Icons.open_in_new_rounded),
-                                    onPressed: () => _openDocument(path, attachmentId: item['attachment_id']?.toString()),
+                                    onPressed: () => _openDocument(path, attachmentId: item['attachment_id']?.toString(), title: fileName),
                                   ),
                                   IconButton(
                                     icon: const Icon(Icons.bookmark_remove_rounded, color: AppColors.error),

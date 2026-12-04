@@ -105,24 +105,27 @@ class TimetableEntry {
 
   factory TimetableEntry.fromJson(Map<String, dynamic> json, {Subject? subject}) {
     return TimetableEntry(
-      id: json['id'] as String,
-      userId: json['user_id'] as String,
-      subjectId: json['subject_id'] as String,
-      weekday: json['weekday'] as int,
-      startTime: json['start_time'] as String,
-      endTime: json['end_time'] as String,
-      room: json['room'] as String,
-      building: json['building'] as String?,
-      facultyName: json['faculty_name'] as String?,
+      id: json['id']?.toString() ?? '',
+      userId: json['user_id']?.toString() ?? '',
+      subjectId: json['subject_id']?.toString() ?? '',
+      weekday: (json['weekday'] as num?)?.toInt() ?? 1,
+      startTime: json['start_time']?.toString() ?? '09:00',
+      endTime: json['end_time']?.toString() ?? '10:30',
+      room: json['room']?.toString() ?? 'Classroom',
+      building: json['building']?.toString(),
+      facultyName: json['faculty_name']?.toString(),
       mode: (json['mode'] as String?) ?? 'Offline',
-      meetingUrl: json['meeting_url'] as String?,
+      meetingUrl: json['meeting_url']?.toString(),
       classType: (json['class_type'] as String?) ?? 'Lecture',
-      notes: json['notes'] as String?,
-      reminderMinutes: (json['reminder_minutes'] as int?) ?? 15,
+      notes: json['notes']?.toString(),
+      reminderMinutes: (json['reminder_minutes'] as num?)?.toInt() ?? 15,
       isActive: (json['is_active'] as bool?) ?? true,
-      createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'] as String) : null,
-      updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'] as String) : null,
-      subject: subject ?? (json['subjects'] != null ? Subject.fromJson(json['subjects'] as Map<String, dynamic>) : null),
+      createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
+      updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'].toString()) : null,
+      subject: subject ??
+          (json['subjects'] != null && json['subjects'] is Map<String, dynamic>
+              ? Subject.fromJson(json['subjects'] as Map<String, dynamic>)
+              : null),
     );
   }
 

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_dimensions.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../notifications/presentation/notification_provider.dart';
 import '../../../profile/presentation/profile_provider.dart';
 import '../../../auth/auth_provider.dart';
 import '../admin_provider.dart';
@@ -23,12 +25,38 @@ class AdminShellScreen extends StatefulWidget {
 }
 
 class _AdminShellScreenState extends State<AdminShellScreen> {
+  StreamSubscription<NotificationItem>? _adminAlertSub;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       context.read<AdminProvider>().loadAllAdminData();
+      final notifProvider = context.read<NotificationProvider>();
+      notifProvider.loadAdminNotifications();
+      _adminAlertSub = notifProvider.liveAlertStream.listen((item) {
+        if (!mounted) return;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            content: Text('${item.title}: ${item.body}', maxLines: 2, overflow: TextOverflow.ellipsis),
+            action: SnackBarAction(
+              label: 'View',
+              onPressed: () {
+                if (mounted) context.push('/notifications');
+              },
+            ),
+          ),
+        );
+      });
     });
+  }
+
+  @override
+  void dispose() {
+    _adminAlertSub?.cancel();
+    super.dispose();
   }
 
   int _calculateSelectedIndex(String path) {
@@ -185,6 +213,34 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  Builder(
+                                    builder: (context) {
+                                      final unread = context.watch<NotificationProvider>().unreadCount;
+                                      return Stack(
+                                        children: [
+                                          IconButton(
+                                            icon: const Icon(Icons.notifications_outlined),
+                                            tooltip: 'Admin Notifications',
+                                            onPressed: () => context.push('/notifications'),
+                                          ),
+                                          if (unread > 0)
+                                            Positioned(
+                                              top: 8,
+                                              right: 8,
+                                              child: Container(
+                                                width: 8,
+                                                height: 8,
+                                                decoration: const BoxDecoration(
+                                                  color: AppColors.error,
+                                                  shape: BoxShape.circle,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      );
+                                    },
+                                  ),
+                                  const SizedBox(height: 6),
                                   IconButton.outlined(
                                     tooltip: 'Switch to Student Mode',
                                     icon: const Icon(Icons.school_outlined),
@@ -320,6 +376,33 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
               ],
             ),
             actions: [
+              Builder(
+                builder: (context) {
+                  final unread = context.watch<NotificationProvider>().unreadCount;
+                  return Stack(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.notifications_outlined, size: 21),
+                        tooltip: 'Admin Notifications',
+                        onPressed: () => context.push('/notifications'),
+                      ),
+                      if (unread > 0)
+                        Positioned(
+                          top: 8,
+                          right: 8,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: AppColors.error,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
               IconButton(
                 icon: const Icon(Icons.school_outlined, size: 20),
                 color: colorScheme.primary,

@@ -29,6 +29,11 @@ abstract class ChatRepository {
     String? replyToId,
   });
   Future<void> joinRoom({required String roomId, required String userId});
+  Future<Map<String, int>> toggleReaction({
+    required String messageId,
+    required String userId,
+    required String reactionType,
+  });
 }
 
 class SupabaseChatRepository implements ChatRepository {
@@ -163,5 +168,31 @@ class SupabaseChatRepository implements ChatRepository {
       'membership_status': 'active',
       'is_muted': false,
     }, onConflict: 'room_id,user_id');
+  }
+
+  @override
+  Future<Map<String, int>> toggleReaction({
+    required String messageId,
+    required String userId,
+    required String reactionType,
+  }) async {
+    try {
+      final dynamic res = await _client.rpc('toggle_message_reaction', params: {
+        'p_message_id': messageId,
+        'p_user_id': userId,
+        'p_reaction_type': reactionType,
+      });
+      if (res is Map && res['reactions'] is Map) {
+        final Map<String, int> reactions = {};
+        (res['reactions'] as Map).forEach((k, v) {
+          if (v is num) reactions[k.toString()] = v.toInt();
+        });
+        return reactions;
+      }
+      return {};
+    } catch (e) {
+      debugPrint('Error toggling reaction: $e');
+      return {};
+    }
   }
 }

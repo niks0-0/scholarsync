@@ -41,6 +41,26 @@ class SupabaseCalendarRepository implements CalendarRepository {
   }
 
   @override
+  Stream<List<AcademicCalendarEvent>> streamAcademicCalendarEvents({
+    String? eventType,
+  }) {
+    return SupabaseService.instance.client
+        .from('academic_calendar')
+        .stream(primaryKey: ['id'])
+        .eq('is_deleted', false)
+        .order('start_date', ascending: true)
+        .map((rows) {
+      var list = rows
+          .map((json) => AcademicCalendarEvent.fromJson(json))
+          .toList();
+      if (eventType != null && eventType.isNotEmpty && eventType != 'all') {
+        list = list.where((e) => e.eventType == eventType).toList();
+      }
+      return list;
+    });
+  }
+
+  @override
   Future<AcademicCalendarEvent> addPersonalEvent(
       AcademicCalendarEvent event) async {
     try {

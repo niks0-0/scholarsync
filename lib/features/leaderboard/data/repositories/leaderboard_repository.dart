@@ -1,10 +1,20 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../domain/models/leaderboard_models.dart';
+import '../../domain/services/points_engine.dart';
 
 abstract class LeaderboardRepository {
   Future<List<LeaderboardEntry>> getLeaderboard({
     required LeaderboardType type,
     required TimeframeFilter timeframe,
+    required LeaderboardScope scope,
+    String? collegeId,
+    String? departmentId,
+    String? currentUid,
+  });
+
+  Stream<List<LeaderboardEntry>> streamLeaderboard({
+    required LeaderboardType type,
     required LeaderboardScope scope,
     String? collegeId,
     String? departmentId,
@@ -17,6 +27,19 @@ abstract class LeaderboardRepository {
   });
 
   Future<List<BadgeItem>> getUserBadges(String uid);
+
+  Future<void> awardPoints({
+    required String uid,
+    String? displayName,
+    required PointActionType action,
+    LeaderboardType category = LeaderboardType.academic,
+    String? idempotencyKey,
+    String? collegeId,
+    String? collegeName,
+    String? departmentName,
+    int? semester,
+    String? avatarUrl,
+  });
 }
 
 class SupabaseLeaderboardRepository implements LeaderboardRepository {
@@ -35,37 +58,285 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
     String? currentUid,
   }) async {
     try {
-      var query = _client.from('leaderboard_entries').select();
+      // 1. Fetch all real student profiles so 0 RP users are always included
+      var profilesQuery = _client.from('profiles').select().eq('role', 'student');
+      if (scope == LeaderboardScope.college && collegeId != null && collegeId.isNotEmpty) {
+        profilesQuery = profilesQuery.eq('college_id', collegeId);
+      } else if (scope == LeaderboardScope.department && departmentId != null && departmentId.isNotEmpty) {
+        profilesQuery = profilesQuery.eq('branch', departmentId);
+      }
+      final List<dynamic> profileRows = await profilesQuery.limit(200);
 
-      // Apply type filter if column exists
-      query = query.eq('category', type.name);
-
-      if (scope == LeaderboardScope.college && collegeId != null) {
-        query = query.eq('college_id', collegeId);
-      } else if (scope == LeaderboardScope.department && departmentId != null) {
-        query = query.eq('department_id', departmentId);
+      // 2. Fetch leaderboard scores for this category & timeframe
+      final Map<String, Map<String, dynamic>> scoreByUid = {};
+      try {
+        if (timeframe == TimeframeFilter.daily ||
+            timeframe == TimeframeFilter.weekly ||
+            timeframe == TimeframeFilter.monthly) {
+          final now = DateTime.now();
+          final cutoff = timeframe == TimeframeFilter.daily
+              ? DateTime(now.year, now.month, now.day)
+              : (timeframe == TimeframeFilter.weekly
+                  ? now.subtract(const Duration(days: 7))
+                  : now.subtract(const Duration(days: 30)));
+          var txQuery = _client
+              .from('rp_transactions')
+              .select('user_id, points')
+              .gte('created_at', cutoff.toIso8601String());
+          if (type != LeaderboardType.academic) {
+            txQuery = txQuery.eq('category', type.name);
+          }
+          final List<dynamic> txRows = await txQuery.limit(1000);
+          final Map<String, int> totals = {};
+          for (final row in txRows) {
+            final uid = (row as Map)['user_id']?.toString();
+            final pts = (row['points'] as num?)?.toInt() ?? 0;
+            if (uid != null && uid.isNotEmpty) {
+              totals[uid] = (totals[uid] ?? 0) + pts;
+            }
+          }
+          for (final e in totals.entries) {
+            scoreByUid[e.key] = {'user_id': e.key, 'score': e.value};
+          }
+        } else {
+          final List<dynamic> entryRows = await _client
+              .from('leaderboard_entries')
+              .select()
+              .eq('category', type.name)
+              .limit(200);
+          for (final row in entryRows) {
+            final map = Map<String, dynamic>.from(row as Map);
+            final uid = map['user_id']?.toString();
+            if (uid != null && uid.isNotEmpty) {
+              scoreByUid[uid] = map;
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('leaderboard score query note: $e');
       }
 
-      final response = await query
-          .order('score', ascending: false)
-          .limit(50);
+      if (profileRows.isNotEmpty) {
+        return _mergeProfilesAndScores(
+          profileRows: profileRows,
+          scoreByUid: scoreByUid,
+          currentUid: currentUid,
+        );
+      }
 
-      final list = (response as List<dynamic>)
-          .asMap()
-          .entries
-          .map((e) {
-            final map = Map<String, dynamic>.from(e.value as Map);
-            map['rank'] = e.key + 1;
-            return LeaderboardEntry.fromJson(map, currentUid: currentUid);
-          })
-          .toList();
-
-      if (list.isNotEmpty) return list;
-    } catch (_) {
-      // Fall through to offline mock / simulated campus data
+      // If profiles empty/restricted, fall back to any existing leaderboard_entries
+      if (scoreByUid.isNotEmpty) {
+        final list = scoreByUid.values.toList()
+          ..sort((a, b) => ((b['score'] as num?)?.toInt() ?? 0)
+              .compareTo((a['score'] as num?)?.toInt() ?? 0));
+        return list.asMap().entries.map((e) {
+          final map = Map<String, dynamic>.from(e.value);
+          map['rank'] = e.key + 1;
+          return LeaderboardEntry.fromJson(map, currentUid: currentUid);
+        }).toList();
+      }
+    } catch (e) {
+      debugPrint('SupabaseLeaderboardRepository.getLeaderboard error: $e');
     }
 
-    return _generateMockLeaderboard(type, currentUid);
+    return [];
+  }
+
+  List<LeaderboardEntry> _mergeProfilesAndScores({
+    required List<dynamic> profileRows,
+    required Map<String, Map<String, dynamic>> scoreByUid,
+    String? currentUid,
+  }) {
+    final merged = <Map<String, dynamic>>[];
+    for (final p in profileRows) {
+      final profile = Map<String, dynamic>.from(p as Map);
+      final uid = profile['id']?.toString() ?? '';
+      if (uid.isEmpty) continue;
+      final scoreRow = scoreByUid[uid];
+      final score = (scoreRow?['score'] as num?)?.toInt() ?? 0;
+      final tier = scoreRow?['badge_tier']?.toString() ?? PointsEngine.calculateBadgeTier(score);
+      final badgeTitle = scoreRow?['badge_title']?.toString() ??
+          '${tier[0].toUpperCase()}${tier.substring(1)} Scholar';
+      merged.add({
+        'id': scoreRow?['id']?.toString() ?? uid,
+        'user_id': uid,
+        'display_name': scoreRow?['display_name']?.toString() ??
+            profile['full_name']?.toString() ??
+            'Scholar',
+        'score': score,
+        'previous_rank': scoreRow?['previous_rank'],
+        'avatar_url': scoreRow?['avatar_url'] ?? profile['avatar_url'],
+        'badge_title': badgeTitle,
+        'badge_tier': tier,
+        'college_name': scoreRow?['college_name'] ?? 'Campus',
+        'department_name': scoreRow?['department_name'] ?? profile['branch'] ?? 'General',
+        'semester': scoreRow?['semester'] ?? profile['semester'] ?? 1,
+        'streak_days': scoreRow?['streak_days'] ?? 0,
+      });
+    }
+
+    merged.sort((a, b) {
+      final cmp = ((b['score'] as num).toInt()).compareTo((a['score'] as num).toInt());
+      if (cmp != 0) return cmp;
+      return (a['display_name'] as String).compareTo(b['display_name'] as String);
+    });
+
+    return merged.asMap().entries.map((e) {
+      final map = e.value;
+      map['rank'] = e.key + 1;
+      return LeaderboardEntry.fromJson(map, currentUid: currentUid);
+    }).toList();
+  }
+
+  @override
+  Stream<List<LeaderboardEntry>> streamLeaderboard({
+    required LeaderboardType type,
+    required LeaderboardScope scope,
+    String? collegeId,
+    String? departmentId,
+    String? currentUid,
+  }) {
+    return _client
+        .from('leaderboard_entries')
+        .stream(primaryKey: ['id'])
+        .eq('category', type.name)
+        .order('score', ascending: false)
+        .map((rows) {
+      var filtered = rows;
+      if (scope == LeaderboardScope.college && collegeId != null && collegeId.isNotEmpty) {
+        filtered = filtered.where((r) => r['college_id']?.toString() == collegeId).toList();
+      } else if (scope == LeaderboardScope.department && departmentId != null && departmentId.isNotEmpty) {
+        filtered = filtered
+            .where((r) =>
+                r['department_id']?.toString() == departmentId ||
+                r['department_name']?.toString() == departmentId)
+            .toList();
+      }
+
+      return filtered.take(50).toList().asMap().entries.map((e) {
+        final map = Map<String, dynamic>.from(e.value);
+        map['rank'] = e.key + 1;
+        return LeaderboardEntry.fromJson(map, currentUid: currentUid);
+      }).toList();
+    });
+  }
+
+  @override
+  Future<void> awardPoints({
+    required String uid,
+    String? displayName,
+    required PointActionType action,
+    LeaderboardType category = LeaderboardType.academic,
+    String? idempotencyKey,
+    String? collegeId,
+    String? collegeName,
+    String? departmentName,
+    int? semester,
+    String? avatarUrl,
+  }) async {
+    final pts = PointsEngine.getPointsFor(action);
+    if (pts <= 0 || uid.isEmpty) return;
+
+    try {
+      // 1. Anti-cheat: Daily cap check (500 RP/day)
+      final now = DateTime.now();
+      final todayStart = DateTime(now.year, now.month, now.day).toIso8601String();
+      try {
+        final List<dynamic> todayRows = await _client
+            .from('rp_transactions')
+            .select('points')
+            .eq('user_id', uid)
+            .gte('created_at', todayStart);
+        final todayTotal = todayRows.fold<int>(
+          0,
+          (sum, r) => sum + ((r as Map)['points'] as num? ?? 0).toInt(),
+        );
+        if (todayTotal >= PointsEngine.dailyPointCap) {
+          debugPrint('Daily RP cap (${PointsEngine.dailyPointCap}) reached for $uid');
+          return;
+        }
+      } catch (_) {}
+
+      // 2. Anti-cheat: Idempotency ledger insert
+      try {
+        await _client.from('rp_transactions').insert({
+          'user_id': uid,
+          'category': category.name,
+          'action_type': action.name,
+          'points': pts,
+          if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
+        });
+      } on PostgrestException catch (e) {
+        if (e.code == '23505') {
+          // Duplicate idempotency_key -> already awarded
+          return;
+        }
+      } catch (_) {}
+
+      // 3. Resolve profile info if not provided
+      String resolvedName = displayName ?? 'Scholar';
+      String? resolvedCollegeId = collegeId;
+      String? resolvedDept = departmentName;
+      int? resolvedSem = semester;
+      String? resolvedAvatar = avatarUrl;
+      if (displayName == null || displayName.isEmpty) {
+        try {
+          final p = await _client.from('profiles').select().eq('id', uid).maybeSingle();
+          if (p != null) {
+            resolvedName = p['full_name']?.toString() ?? resolvedName;
+            resolvedCollegeId ??= p['college_id']?.toString();
+            resolvedDept ??= p['branch']?.toString();
+            resolvedSem ??= (p['semester'] as num?)?.toInt();
+            resolvedAvatar ??= p['avatar_url']?.toString();
+          }
+        } catch (_) {}
+      }
+
+      // 4. Upsert category entry AND overall Academic entry
+      final categoriesToUpdate = <LeaderboardType>{
+        category,
+        if (category != LeaderboardType.academic) LeaderboardType.academic,
+      };
+      for (final cat in categoriesToUpdate) {
+        final existing = await _client
+            .from('leaderboard_entries')
+            .select()
+            .eq('user_id', uid)
+            .eq('category', cat.name)
+            .maybeSingle();
+
+        final currentScore = (existing?['score'] as num?)?.toInt() ?? 0;
+        final newScore = currentScore + pts;
+        final tierName = PointsEngine.calculateBadgeTier(newScore);
+        final badgeTitle = '${tierName[0].toUpperCase()}${tierName.substring(1)} Scholar';
+
+        final payload = <String, dynamic>{
+          'user_id': uid,
+          'category': cat.name,
+          'display_name': resolvedName,
+          'score': newScore,
+          'badge_tier': tierName,
+          'badge_title': badgeTitle,
+          if (resolvedCollegeId != null) 'college_id': resolvedCollegeId,
+          if (collegeName != null) 'college_name': collegeName,
+          if (resolvedDept != null) 'department_name': resolvedDept,
+          if (resolvedSem != null) 'semester': resolvedSem,
+          if (resolvedAvatar != null) 'avatar_url': resolvedAvatar,
+          'updated_at': DateTime.now().toIso8601String(),
+        };
+
+        if (existing != null && existing['id'] != null) {
+          await _client
+              .from('leaderboard_entries')
+              .update(payload)
+              .eq('id', existing['id']);
+        } else {
+          await _client.from('leaderboard_entries').insert(payload);
+        }
+      }
+    } catch (e) {
+      debugPrint('SupabaseLeaderboardRepository.awardPoints error: $e');
+    }
   }
 
   @override
@@ -74,37 +345,17 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
     required LeaderboardType type,
   }) async {
     try {
-      final response = await _client
-          .from('leaderboard_entries')
-          .select()
-          .eq('category', type.name)
-          .eq('user_id', uid)
-          .maybeSingle();
-
-      if (response != null) {
-        return LeaderboardEntry.fromJson(
-          Map<String, dynamic>.from(response),
-          currentUid: uid,
-        );
+      final all = await getLeaderboard(
+        type: type,
+        timeframe: TimeframeFilter.allTime,
+        scope: LeaderboardScope.global,
+        currentUid: uid,
+      );
+      for (final entry in all) {
+        if (entry.userId == uid) return entry;
       }
     } catch (_) {}
-
-    // Fallback current user entry
-    return LeaderboardEntry(
-      id: 'current_user',
-      userId: uid,
-      displayName: 'You (Scholar)',
-      score: 1420,
-      rank: 4,
-      previousRank: 6,
-      badgeTitle: 'Elite Scholar',
-      badgeTier: BadgeTier.gold,
-      collegeName: 'Tech Campus',
-      departmentName: 'Computer Science',
-      semester: 4,
-      streakDays: 14,
-      isCurrentUser: true,
-    );
+    return null;
   }
 
   @override
@@ -123,36 +374,7 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
       if (list.isNotEmpty) return list;
     } catch (_) {}
 
-    return const [
-      BadgeItem(
-        id: 'b1',
-        title: '7-Day Streak Master',
-        description: 'Completed study sessions 7 consecutive days',
-        tier: BadgeTier.gold,
-        iconName: 'local_fire_department_rounded',
-      ),
-      BadgeItem(
-        id: 'b2',
-        title: 'Attendance Champion',
-        description: 'Maintained 90%+ attendance across all subjects',
-        tier: BadgeTier.platinum,
-        iconName: 'fact_check_rounded',
-      ),
-      BadgeItem(
-        id: 'b3',
-        title: 'Notes Contributor',
-        description: 'Shared 5 verified notes with the community',
-        tier: BadgeTier.silver,
-        iconName: 'menu_book_rounded',
-      ),
-      BadgeItem(
-        id: 'b4',
-        title: 'Early Bird',
-        description: 'Submitted 3 assignments before deadline',
-        tier: BadgeTier.bronze,
-        iconName: 'alarm_on_rounded',
-      ),
-    ];
+    return const [];
   }
 
   List<LeaderboardEntry> _generateMockLeaderboard(

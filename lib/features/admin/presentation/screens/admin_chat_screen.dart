@@ -1049,51 +1049,51 @@ class _AdminChatScreenState extends State<AdminChatScreen> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
-                                      Row(
+                                      Wrap(
+                                        spacing: 6,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
                                           const Icon(Icons.person_pin_rounded, size: 16, color: AppColors.primary),
-                                          const SizedBox(width: 6),
                                           Text(
                                             studentName,
                                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.white),
                                           ),
-                                          if (studentEmail.isNotEmpty) ...[
-                                            const SizedBox(width: 6),
+                                          if (studentEmail.isNotEmpty)
                                             Text(
                                               '($studentEmail)',
                                               style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.5)),
                                             ),
-                                          ],
                                         ],
                                       ),
                                       const SizedBox(height: 4),
-                                      Row(
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 2,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
-                                          if (branch.isNotEmpty) ...[
+                                          if (branch.isNotEmpty)
                                             Text(
                                               branch,
                                               style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.7)),
                                             ),
-                                          ],
-                                          if (semester.isNotEmpty) ...[
+                                          if (semester.isNotEmpty)
                                             Text(
-                                              ' • Semester $semester',
+                                              '• Sem $semester',
                                               style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.7)),
                                             ),
-                                          ],
-                                          if (rollNumber.isNotEmpty) ...[
+                                          if (rollNumber.isNotEmpty)
                                             Text(
-                                              ' • Roll #$rollNumber',
+                                              '• Roll #$rollNumber',
                                               style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.7)),
                                             ),
+                                          if (dateStr.isNotEmpty) ...[
+                                            const SizedBox(width: 4),
+                                            Icon(Icons.schedule_rounded, size: 12, color: Colors.white.withValues(alpha: 0.4)),
+                                            Text(
+                                              dateStr,
+                                              style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.4)),
+                                            ),
                                           ],
-                                          const Spacer(),
-                                          Icon(Icons.schedule_rounded, size: 12, color: Colors.white.withValues(alpha: 0.4)),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            dateStr,
-                                            style: TextStyle(fontSize: 10, color: Colors.white.withValues(alpha: 0.4)),
-                                          ),
                                         ],
                                       ),
                                     ],

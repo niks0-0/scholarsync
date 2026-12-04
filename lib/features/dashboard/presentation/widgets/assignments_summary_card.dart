@@ -51,19 +51,67 @@ class AssignmentsSummaryCard extends StatelessWidget {
                   ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(AppDimensions.radiusFull),
-                ),
-                child: Text(
-                  '${assignments.where((a) => !a.isCompleted).length} Pending',
-                  style: textTheme.labelSmall?.copyWith(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.bold,
+              Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline_rounded, size: 20, color: AppColors.primary),
+                    tooltip: 'Add Task',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      final titleCtrl = TextEditingController();
+                      final subjCtrl = TextEditingController();
+                      showDialog(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Add Assignment / Task'),
+                          content: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextField(
+                                controller: titleCtrl,
+                                decoration: const InputDecoration(labelText: 'Task Title'),
+                              ),
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: subjCtrl,
+                                decoration: const InputDecoration(labelText: 'Subject (Optional)'),
+                              ),
+                            ],
+                          ),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                            FilledButton(
+                              onPressed: () {
+                                if (titleCtrl.text.trim().isEmpty) return;
+                                dashboard.addAssignment(
+                                  firebaseUid: uid,
+                                  title: titleCtrl.text,
+                                  subject: subjCtrl.text,
+                                );
+                                Navigator.pop(ctx);
+                              },
+                              child: const Text('Add'),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(AppDimensions.radiusFull),
+                    ),
+                    child: Text(
+                      '${assignments.where((a) => !a.isCompleted).length} Pending',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

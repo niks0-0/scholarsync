@@ -1,7 +1,12 @@
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import '../../../core/services/notification_service.dart';
 import '../../admin/domain/models/chat_room.dart';
 import '../../admin/domain/models/chat_message.dart';
+import '../../leaderboard/data/repositories/leaderboard_repository.dart';
+import '../../leaderboard/domain/models/leaderboard_models.dart';
+import '../../leaderboard/domain/services/points_engine.dart';
 import '../data/repositories/supabase_chat_repository.dart';
 
 class ChatProvider extends ChangeNotifier {
@@ -20,6 +25,9 @@ class ChatProvider extends ChangeNotifier {
   List<ChatMessage> _messages = [];
   bool _isLoadingMessages = false;
   StreamSubscription<List<ChatMessage>>? _messageSubscription;
+  final Map<String, Map<String, int>> _localReactions = {};
+  final Map<String, String> _userReactions = {};
+  DateTime? _lastChatPointAt;
 
   List<ChatRoom> get rooms => _rooms;
   String? get selectedCategory => _selectedCategory;
@@ -52,6 +60,20 @@ class ChatProvider extends ChangeNotifier {
     }
   }
 
+  void _mergeLocalReactions(List<ChatMessage> list) {
+    _messages = list.map((m) {
+      final cached = _localReactions[m.id];
+      final userReact = _userReactions[m.id];
+      if (cached != null && cached.isNotEmpty) {
+        return m.copyWith(
+          reactions: Map<String, int>.from(cached),
+          userReaction: userReact,
+        );
+      }
+      return m;
+    }).toList();
+  }
+
   Future<void> enterRoom(ChatRoom room, {required String userId}) async {
     _currentRoom = room;
     _messages = [];
@@ -65,14 +87,33 @@ class ChatProvider extends ChangeNotifier {
       await _repository.joinRoom(roomId: room.id, userId: userId);
 
       // Initial messages fetch
-      _messages = await _repository.fetchRoomMessages(room.id);
+      final fetched = await _repository.fetchRoomMessages(room.id);
+      _mergeLocalReactions(fetched);
       _isLoadingMessages = false;
       notifyListeners();
 
       // Listen to Realtime stream
+      final knownMsgIds = fetched.map((m) => m.id).toSet();
+      final currentUid = FirebaseAuth.instance.currentUser?.uid;
       _messageSubscription = _repository.streamRoomMessages(room.id).listen((liveMessages) {
-        _messages = liveMessages;
+        for (final msg in liveMessages) {
+          if (!knownMsgIds.contains(msg.id)) {
+            knownMsgIds.add(msg.id);
+            if (msg.senderId != currentUid) {
+              NotificationService.instance.showSystemNotification(
+                id: ('chat_${msg.id}').hashCode & 0x7fffffff,
+                title: '${room.name}: ${msg.senderName}',
+                body: msg.content,
+                isAlert: false,
+                payload: '/community',
+              );
+            }
+          }
+        }
+        _mergeLocalReactions(liveMessages);
         notifyListeners();
+      }, onError: (err) {
+        debugPrint('Realtime stream subscription notice: $err');
       });
     } catch (e) {
       debugPrint('Error entering room: $e');
@@ -98,6 +139,17 @@ class ChatProvider extends ChangeNotifier {
         replyToId: replyToId,
       );
       // Realtime stream will receive the confirmed event
+      final now = DateTime.now();
+      if (_lastChatPointAt == null ||
+          now.difference(_lastChatPointAt!).inSeconds >= PointsEngine.actionCooldownSeconds) {
+        _lastChatPointAt = now;
+        SupabaseLeaderboardRepository().awardPoints(
+          uid: senderId,
+          action: PointActionType.helpfulComment,
+          category: LeaderboardType.community,
+          idempotencyKey: 'chat_${msg.id}_$senderId',
+        );
+      }
       return true;
     } catch (e) {
       debugPrint('Failed to send message: $e');
@@ -130,6 +182,66 @@ class ChatProvider extends ChangeNotifier {
     } catch (e) {
       debugPrint('Error submitting room creation request: $e');
       return false;
+    }
+  }
+
+  Future<void> toggleReaction({
+    required String messageId,
+    required String userId,
+    required String reactionType,
+  }) async {
+    final index = _messages.indexWhere((m) => m.id == messageId);
+    if (index == -1) return;
+
+    final current = _messages[index];
+    final currentMap = Map<String, int>.from(_localReactions[messageId] ?? current.reactions);
+    final previousUserReaction = _userReactions[messageId] ?? current.userReaction;
+
+    String? newUserReaction;
+    if (previousUserReaction == reactionType) {
+      // Toggle off
+      final count = (currentMap[reactionType] ?? 1) - 1;
+      if (count <= 0) {
+        currentMap.remove(reactionType);
+      } else {
+        currentMap[reactionType] = count;
+      }
+      newUserReaction = null;
+    } else {
+      // If user previously reacted with another emoji, decrement that one
+      if (previousUserReaction != null) {
+        final oldCount = (currentMap[previousUserReaction] ?? 1) - 1;
+        if (oldCount <= 0) {
+          currentMap.remove(previousUserReaction);
+        } else {
+          currentMap[previousUserReaction] = oldCount;
+        }
+      }
+      currentMap[reactionType] = (currentMap[reactionType] ?? 0) + 1;
+      newUserReaction = reactionType;
+    }
+
+    _localReactions[messageId] = currentMap;
+    if (newUserReaction != null) {
+      _userReactions[messageId] = newUserReaction;
+    } else {
+      _userReactions.remove(messageId);
+    }
+
+    _messages[index] = current.copyWith(
+      reactions: currentMap,
+      userReaction: newUserReaction,
+    );
+    notifyListeners();
+
+    try {
+      await _repository.toggleReaction(
+        messageId: messageId,
+        userId: userId,
+        reactionType: reactionType,
+      );
+    } catch (e) {
+      debugPrint('Background reaction sync note: $e');
     }
   }
 

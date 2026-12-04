@@ -43,7 +43,7 @@ class SupabaseProfileRepository implements ProfileRepository {
     try {
       final response = await SupabaseService.instance.client
           .from(_tableName)
-          .insert(profile.toJson())
+          .upsert(profile.toDbMap(), onConflict: 'id')
           .select()
           .single();
 
@@ -62,7 +62,7 @@ class SupabaseProfileRepository implements ProfileRepository {
     try {
       final response = await SupabaseService.instance.client
           .from(_tableName)
-          .update(profile.toJson())
+          .update(profile.toDbMap())
           .eq('id', profile.id)
           .select()
           .single();
@@ -148,7 +148,7 @@ class SupabaseProfileRepository implements ProfileRepository {
                   activeDays: cached.activeDays,
                   lastActiveAt: cached.lastActiveAt,
                 );
-                await _cacheProfile(existing!);
+                await _cacheProfile(existing);
                 break;
               }
             } catch (_) {}

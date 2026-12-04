@@ -36,6 +36,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (user != null) {
         context.read<AttendanceProvider>().loadAttendance(user.uid);
         context.read<DashboardProvider>().loadDashboard(user.uid);
+        context.read<LeaderboardProvider>().loadLeaderboard(currentUid: user.uid);
         context.read<ProfileProvider>().recordActiveDay();
       }
     });
@@ -161,6 +162,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ] else ...[
+                // ── Scholar Standing Card (Live RP & Rank) ─────────────────
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: _HomeLeaderboardCard(isDark: isDark),
+                  ),
+                ),
+
                 // ── Standard Default Layout (Overview Bento Grid) ─────────
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
@@ -205,6 +214,145 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _HomeLeaderboardCard extends StatelessWidget {
+  const _HomeLeaderboardCard({required this.isDark});
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final lb = context.watch<LeaderboardProvider>();
+    final profile = context.watch<ProfileProvider>().profile;
+    final myEntry = lb.currentUserEntry;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return InkWell(
+      onTap: () => context.push('/leaderboard'),
+      borderRadius: BorderRadius.circular(18),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              AppColors.primary.withValues(alpha: 0.14),
+              const Color(0xFFF59E0B).withValues(alpha: 0.08),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+        ),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.emoji_events_rounded, color: Color(0xFFF59E0B), size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Scholar Standing',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: colorScheme.onSurface,
+                          ),
+                    ),
+                  ],
+                ),
+                Text(
+                  'View Board →',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _StandingMetric(
+                    label: 'GLOBAL RANK',
+                    value: myEntry != null ? '#${myEntry.rank}' : '#—',
+                    valueColor: AppColors.primary,
+                    isDark: isDark,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _StandingMetric(
+                    label: 'TOTAL RP',
+                    value: '${myEntry?.score ?? 0}',
+                    valueColor: const Color(0xFFF59E0B),
+                    isDark: isDark,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _StandingMetric(
+                    label: 'STREAK',
+                    value: '${myEntry?.streakDays ?? 0}d 🔥',
+                    valueColor: AppColors.success,
+                    isDark: isDark,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StandingMetric extends StatelessWidget {
+  const _StandingMetric({
+    required this.label,
+    required this.value,
+    required this.valueColor,
+    required this.isDark,
+  });
+
+  final String label;
+  final String value;
+  final Color valueColor;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface.withValues(alpha: isDark ? 0.65 : 0.85),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w900,
+              color: valueColor,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -284,14 +432,16 @@ class _FocusCardCarouselState extends State<_FocusCardCarousel> {
   }
 
   Color get _attendanceColor {
-    final pct = widget.attendance.overallPercentage;
+    final raw = widget.attendance.overallPercentage;
+    final pct = (raw.isNaN || raw.isInfinite) ? 100.0 : raw;
     if (pct >= 75) return AppColors.success;
     if (pct >= 60) return AppColors.warning;
     return AppColors.error;
   }
 
   String get _attendanceStatus {
-    final pct = widget.attendance.overallPercentage;
+    final raw = widget.attendance.overallPercentage;
+    final pct = (raw.isNaN || raw.isInfinite) ? 100.0 : raw;
     if (pct >= 75) return 'On Track';
     if (pct >= 60) return 'Needs Attention';
     return 'Critical';
@@ -400,7 +550,8 @@ class _FocusCardCarouselState extends State<_FocusCardCarousel> {
 
   // ── Card 1: Attendance & Smart Insights ───────────────────────────────────
   Widget _buildAttendanceCard(BuildContext context, bool isDark) {
-    final pct = widget.attendance.overallPercentage;
+    final rawPct = widget.attendance.overallPercentage;
+    final pct = (rawPct.isNaN || rawPct.isInfinite) ? 100.0 : rawPct;
     final total = widget.attendance.totalClasses;
     final attended = widget.attendance.totalAttended;
     final bunks = widget.attendance.subjects.fold<int>(0, (sum, s) => sum + s.safeBunksCount);
@@ -1159,14 +1310,16 @@ class _BentoGrid extends StatelessWidget {
   final VoidCallback onOpenInsights;
 
   Color get _statusColor {
-    final pct = attendance.overallPercentage;
+    final raw = attendance.overallPercentage;
+    final pct = (raw.isNaN || raw.isInfinite) ? 100.0 : raw;
     if (pct >= 75) return AppColors.success;
     if (pct >= 60) return AppColors.warning;
     return AppColors.error;
   }
 
   String get _statusLabel {
-    final pct = attendance.overallPercentage;
+    final raw = attendance.overallPercentage;
+    final pct = (raw.isNaN || raw.isInfinite) ? 100.0 : raw;
     if (pct >= 75) return 'SAFE';
     if (pct >= 60) return 'WARNING';
     return 'DANGER';
@@ -1782,19 +1935,20 @@ class _AttendanceArc extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final safePercentage = (percentage.isNaN || percentage.isInfinite) ? 100.0 : percentage;
     return SizedBox(
       width: size,
       height: size * 0.6,
       child: CustomPaint(
         painter: _ArcGaugePainter(
-          percentage: percentage,
+          percentage: safePercentage,
           color: color,
           isDark: isDark,
         ),
         child: Align(
           alignment: Alignment.bottomCenter,
           child: Text(
-            '${percentage.toStringAsFixed(1)}%',
+            '${safePercentage.toStringAsFixed(1)}%',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w900,
