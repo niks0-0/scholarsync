@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b14">
+  <meta name="description" content="Download the latest ScholarSync Android release.">
+  <title>Get ScholarSync</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="wrap topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">S</span><span>ScholarSync</span></div>
+    <span class="nav-link">Android</span>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="eyebrow">Android app</div>
+      <h1>Your campus life,<br>in sync.</h1>
+      <p class="subtitle">Download the latest ScholarSync build for your Android phone. Scan the code to open this page on another device.</p>
+    </section>
+
+    <section class="release-card" aria-labelledby="release-heading">
+      <div class="release-copy">
+        <div class="release-label" id="release-heading">Latest release</div>
+        <div class="version" id="version">Checking for a release…</div>
+        <div class="release-meta">
+          <span id="published"></span>
+          <span id="size"></span>
+          <span class="badge hidden" id="release-type">Preview</span>
+        </div>
+        <p class="notes" id="notes"></p>
+        <button class="button" id="download" type="button" disabled>Download APK</button>
+        <div class="status" id="status" role="status" aria-live="polite"></div>
+      </div>
+      <div class="qr-box">
+        <img id="qr" alt="QR code for the ScholarSync download page">
+        <div class="qr-caption">Scan to open this download page on your phone.</div>
+      </div>
+    </section>
+
+    <dialog class="visitor-dialog" id="visitor-dialog" aria-labelledby="visitor-title">
+      <form class="visitor-form" id="visitor-form">
+        <div class="eyebrow">One quick step</div>
+        <h2 id="visitor-title">Enter your email to download</h2>
+        <p class="admin-intro">Enter your email to continue. The email, APK version, and request time will be visible to the ScholarSync admin. The email is not verified.</p>
+        <label class="field" for="visitor-email">
+          Email address
+          <input id="visitor-email" name="email" type="email" maxlength="254" autocomplete="email" required placeholder="you@example.com">
+        </label>
+        <div class="admin-controls">
+          <button class="button button-secondary" id="cancel-visitor" type="button">Cancel</button>
+          <button class="button" id="continue-download" type="submit">Continue to download</button>
+        </div>
+        <div class="status" id="visitor-status" role="status" aria-live="polite"></div>
+      </form>
+    </dialog>
+
+    <section class="info-grid" aria-label="Installation information">
+      <article class="info-card">
+        <h2>Install on Android</h2>
+        <p>Open the downloaded APK and follow Android’s install prompts. Your phone may ask you to allow installs from the browser you used.</p>
+      </article>
+      <article class="info-card">
+        <h2>Keep your app updated</h2>
+        <p>Check this page for new releases. Android can install an update over ScholarSync when it is signed with the same release key.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    ScholarSync direct downloads · <a href="https://github.com/niks0-0/scholarsync/releases" rel="noreferrer">Release history</a>
+  </footer>
+
+  <script type="module">
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+    import { releaseBucket, supabaseAnonKey, supabaseUrl } from "./config.js";
+
+    const client = createClient(supabaseUrl, supabaseAnonKey);
+    const bucket = client.storage.from(releaseBucket);
+    const byId = (id) => document.getElementById(id);
+    let latestRelease = null;
+    const pageUrl = new URL(window.location.href);
+    pageUrl.search = "";
+    pageUrl.hash = "";
+    byId("qr").src =
+      "https://api.qrserver.com/v1/create-qr-code/?size=256x256&format=svg&data=" +
+      encodeURIComponent(pageUrl.toString());
+
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes) || bytes <= 0) return "";
+      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    }
+
+    function showError(message) {
+      byId("version").textContent = "Release unavailable";
+      byId("status").textContent = message;
+      byId("status").classList.add("error");
+      byId("notes").textContent = "Try again later or check the release history.";
+    }
+
+    async function loadRelease() {
+      try {
+        const latestUrl = bucket.getPublicUrl("latest.json").data.publicUrl;
+        const response = await fetch(latestUrl + "?t=" + Date.now(), { cache: "no-store" });
+        if (!response.ok) throw new Error("No published APK was found yet.");
+        const release = await response.json();
+        if (
+          typeof release.version !== "string" ||
+          typeof release.filePath !== "string" ||
+          !release.filePath.startsWith("versions/") ||
+          !release.filePath.toLowerCase().endsWith(".apk")
+        ) {
+          throw new Error("The latest release information is incomplete.");
+        }
+
+        const apkUrl = bucket.getPublicUrl(release.filePath).data.publicUrl;
+        const downloadUrl = new URL(apkUrl);
+        downloadUrl.searchParams.set("download", release.fileName || "ScholarSync.apk");
+
+        byId("version").textContent = release.version;
+        byId("published").textContent = release.publishedAt
+          ? "Published " + new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(new Date(release.publishedAt))
+          : "";
+        byId("size").textContent = formatBytes(Number(release.sizeBytes));
+        byId("notes").textContent = release.adminMessage || release.releaseNotes || "No message for this version.";
+        latestRelease = { ...release, downloadUrl: downloadUrl.toString() };
+        byId("download").disabled = false;
+        if (release.isPreview) byId("release-type").classList.remove("hidden");
+        byId("status").textContent = "";
+      } catch (error) {
+        showError(error instanceof Error ? error.message : "Could not load the latest APK.");
+      }
+    }
+
+    byId("download").addEventListener("click", () => {
+      if (!latestRelease) return;
+      byId("visitor-status").textContent = "";
+      byId("visitor-status").classList.remove("error");
+      byId("visitor-dialog").showModal();
+      byId("visitor-email").focus();
+    });
+
+    byId("cancel-visitor").addEventListener("click", () => byId("visitor-dialog").close());
+
+    byId("visitor-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!latestRelease) return;
+
+      const email = byId("visitor-email").value.trim().toLowerCase();
+      const submit = byId("continue-download");
+      submit.disabled = true;
+      byId("visitor-status").textContent = "Recording your request…";
+      byId("visitor-status").classList.remove("error");
+
+      try {
+        const { error } = await client.from("apk_download_requests").insert({
+          email: email,
+          release_version: latestRelease.version,
+        });
+        if (error) throw error;
+
+        byId("visitor-dialog").close();
+        byId("status").textContent = "Request recorded. Your download is starting…";
+        byId("visitor-form").reset();
+        window.location.assign(latestRelease.downloadUrl);
+      } catch {
+        byId("visitor-status").textContent = "We couldn't record your request. Please try again.";
+        byId("visitor-status").classList.add("error");
+      } finally {
+        submit.disabled = false;
+      }
+    });
+
+    loadRelease();
+  </script>
+</body>
+</html>
