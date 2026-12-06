@@ -235,7 +235,7 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
       final uniqueRows = byUserId.values.toList()
         ..sort((a, b) => ((b['score'] as num?)?.toInt() ?? 0)
             .compareTo((a['score'] as num?)?.toInt() ?? 0));
-      return uniqueRows.take(50).asMap().entries.map((e) {
+      return uniqueRows.take(50).toList().asMap().entries.map((e) {
         final map = Map<String, dynamic>.from(e.value);
         map['rank'] = e.key + 1;
         return LeaderboardEntry.fromJson(map, currentUid: currentUid);
@@ -274,7 +274,7 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
           (sum, r) => sum + ((r as Map)['points'] as num? ?? 0).toInt(),
         );
         if (todayTotal >= PointsEngine.dailyPointCap) {
-          debugPrint('Daily RP cap (${PointsEngine.dailyPointCap}) reached for $uid');
+          debugPrint('Daily RP cap (${PointsEngine.dailyPointCap}) reached.');
           return;
         }
       } catch (_) {}
@@ -323,14 +323,22 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
         if (category != LeaderboardType.academic) LeaderboardType.academic,
       };
       for (final cat in categoriesToUpdate) {
-        final existing = await _client
+        final List<dynamic> existingRows = await _client
             .from('leaderboard_entries')
             .select()
             .eq('user_id', uid)
             .eq('category', cat.name)
             .order('updated_at', ascending: false)
-            .limit(1)
-            .maybeSingle();
+            .limit(200);
+        Map<String, dynamic>? existing;
+        for (final row in existingRows) {
+          final candidate = Map<String, dynamic>.from(row as Map);
+          if (existing == null ||
+              ((candidate['score'] as num?)?.toInt() ?? 0) >
+                  ((existing['score'] as num?)?.toInt() ?? 0)) {
+            existing = candidate;
+          }
+        }
 
         final currentScore = (existing?['score'] as num?)?.toInt() ?? 0;
         final newScore = currentScore + pts;

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/notification_service.dart';
 import '../../admin/domain/models/chat_room.dart';
 import '../../admin/domain/models/chat_message.dart';
@@ -26,11 +27,18 @@ class ChatProvider extends ChangeNotifier {
   bool _isLoadingMessages = false;
   StreamSubscription<List<ChatMessage>>? _messageSubscription;
   Timer? _roomPollTimer;
+  Timer? _inboxPollTimer;
   final Map<String, Map<String, int>> _localReactions = {};
   final Map<String, String> _userReactions = {};
+  final Set<String> _unreadRoomIds = {};
   DateTime? _lastChatPointAt;
+  String? _inboxUserId;
+  String? _inboxCollegeId;
+  bool _isRefreshingInbox = false;
 
   List<ChatRoom> get rooms => _rooms;
+  bool get hasUnreadRooms => _unreadRoomIds.isNotEmpty;
+  bool isRoomUnread(String roomId) => _unreadRoomIds.contains(roomId);
   String? get selectedCategory => _selectedCategory;
   bool get isLoadingRooms => _isLoadingRooms;
   String? get roomError => _roomError;
@@ -43,22 +51,135 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadRooms({String? collegeId}) async {
+  Future<void> loadRooms({String? collegeId, String? userId}) async {
+    final resolvedUserId = userId ?? FirebaseAuth.instance.currentUser?.uid;
+    if (resolvedUserId != null && resolvedUserId != _inboxUserId) {
+      _inboxPollTimer?.cancel();
+      _inboxPollTimer = null;
+      _inboxUserId = resolvedUserId;
+      _unreadRoomIds.clear();
+    }
+    _inboxCollegeId = collegeId;
     _isLoadingRooms = true;
     _roomError = null;
     notifyListeners();
 
     try {
-      _rooms = await _repository.fetchRooms(
+      final fetched = await _repository.fetchRooms(
         category: _selectedCategory,
         collegeId: collegeId,
       );
+      _rooms = _sortRooms(fetched);
+      if (resolvedUserId != null) {
+        await _updateUnreadRooms(_rooms, resolvedUserId);
+        _startRoomInboxPolling(resolvedUserId);
+      }
     } catch (e) {
       _roomError = e.toString();
     } finally {
       _isLoadingRooms = false;
       notifyListeners();
     }
+  }
+
+  List<ChatRoom> _sortRooms(List<ChatRoom> rooms) {
+    return rooms.toList()
+      ..sort((a, b) =>
+          (b.latestMessageAt ?? b.createdAt ?? DateTime(0)).compareTo(
+              a.latestMessageAt ?? a.createdAt ?? DateTime(0)));
+  }
+
+  String _readMessageKey(String userId, String roomId) =>
+      'scholarsync_chat_last_read_${userId}_$roomId';
+
+  String _readTimeKey(String userId, String roomId) =>
+      '${_readMessageKey(userId, roomId)}_at';
+
+  Future<void> _saveReadMarker(
+    SharedPreferences prefs,
+    String userId,
+    String roomId,
+    String? messageId,
+    DateTime? createdAt,
+  ) async {
+    await prefs.setString(_readMessageKey(userId, roomId), messageId ?? '');
+    if (createdAt != null) {
+      await prefs.setString(_readTimeKey(userId, roomId), createdAt.toIso8601String());
+    } else {
+      await prefs.remove(_readTimeKey(userId, roomId));
+    }
+  }
+
+  Future<void> _updateUnreadRooms(List<ChatRoom> rooms, String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final room in rooms) {
+      final messageId = room.latestMessageId;
+      final readKey = _readMessageKey(userId, room.id);
+      final readId = prefs.getString(readKey);
+      if (readId == null) {
+        await _saveReadMarker(prefs, userId, room.id, messageId, room.latestMessageAt);
+        continue;
+      }
+      if (messageId == null || messageId == readId) {
+        _unreadRoomIds.remove(room.id);
+        continue;
+      }
+
+      final readAt = DateTime.tryParse(prefs.getString(_readTimeKey(userId, room.id)) ?? '');
+      final messageAt = room.latestMessageAt;
+      if (messageAt != null && readAt != null && !messageAt.isAfter(readAt)) {
+        await _saveReadMarker(prefs, userId, room.id, messageId, messageAt);
+        _unreadRoomIds.remove(room.id);
+      } else if (_currentRoom?.id == room.id || room.latestMessageSenderId == userId) {
+        await _saveReadMarker(prefs, userId, room.id, messageId, messageAt);
+        _unreadRoomIds.remove(room.id);
+      } else {
+        _unreadRoomIds.add(room.id);
+      }
+    }
+  }
+
+  void _startRoomInboxPolling(String userId) {
+    if (_inboxPollTimer != null) return;
+    _inboxPollTimer = Timer.periodic(const Duration(seconds: 8), (_) async {
+      if (_isRefreshingInbox || _inboxUserId != userId) return;
+      _isRefreshingInbox = true;
+      try {
+        final latest = await _repository.fetchRooms(collegeId: _inboxCollegeId);
+        if (latest.isNotEmpty || _rooms.isEmpty) {
+          await _updateUnreadRooms(latest, userId);
+          _rooms = _sortRooms(latest);
+          notifyListeners();
+        }
+      } catch (_) {
+        // Keep the last inbox snapshot visible during transient network errors.
+      } finally {
+        _isRefreshingInbox = false;
+      }
+    });
+  }
+
+  void stopRoomInboxPolling() {
+    _inboxPollTimer?.cancel();
+    _inboxPollTimer = null;
+  }
+
+  Future<void> markRoomRead(
+    String roomId,
+    String userId, {
+    ChatMessage? latestMessage,
+  }) async {
+    final room = _rooms.where((r) => r.id == roomId).firstOrNull;
+    final prefs = await SharedPreferences.getInstance();
+    await _saveReadMarker(
+      prefs,
+      userId,
+      roomId,
+      latestMessage?.id ?? room?.latestMessageId,
+      latestMessage?.createdAt ?? room?.latestMessageAt,
+    );
+    _unreadRoomIds.remove(roomId);
+    notifyListeners();
   }
 
   void _mergeLocalReactions(List<ChatMessage> list) {
@@ -92,6 +213,11 @@ class ChatProvider extends ChangeNotifier {
       // Initial messages fetch
       final fetched = await _repository.fetchRoomMessages(room.id);
       _mergeLocalReactions(fetched);
+      await markRoomRead(
+        room.id,
+        userId,
+        latestMessage: fetched.isEmpty ? null : fetched.last,
+      );
       _isLoadingMessages = false;
       notifyListeners();
 
@@ -120,6 +246,12 @@ class ChatProvider extends ChangeNotifier {
           }
           if (hasNew || latest.length != _messages.length) {
             _mergeLocalReactions(latest);
+            if (latest.isNotEmpty) {
+              _updateRoomSummary(latest.last);
+              if (hasNew) {
+                await markRoomRead(room.id, userId, latestMessage: latest.last);
+              }
+            }
             notifyListeners();
           }
         } catch (_) {}
@@ -150,8 +282,9 @@ class ChatProvider extends ChangeNotifier {
       // Immediately append confirmed message so sender sees it without manual refresh
       if (!_messages.any((m) => m.id == msg.id)) {
         _messages = [..._messages, msg];
-        notifyListeners();
       }
+      _updateRoomSummary(msg);
+      await markRoomRead(msg.roomId, senderId, latestMessage: msg);
       final now = DateTime.now();
       if (PointsEngine.isEligibleChatQuestion(content) &&
           (_lastChatPointAt == null ||
@@ -170,6 +303,18 @@ class ChatProvider extends ChangeNotifier {
       debugPrint('Failed to send message: $e');
       return false;
     }
+  }
+
+  void _updateRoomSummary(ChatMessage message) {
+    _rooms = _sortRooms(_rooms.map((room) {
+      if (room.id != message.roomId) return room;
+      return room.copyWith(
+        latestMessageId: message.id,
+        latestMessageContent: message.content,
+        latestMessageSenderId: message.senderId,
+        latestMessageAt: message.createdAt,
+      );
+    }).toList());
   }
 
   Future<bool> submitRoomCreation({
@@ -272,6 +417,7 @@ class ChatProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _inboxPollTimer?.cancel();
     _roomPollTimer?.cancel();
     _messageSubscription?.cancel();
     super.dispose();
