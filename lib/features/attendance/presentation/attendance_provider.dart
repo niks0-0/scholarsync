@@ -51,10 +51,12 @@ class AttendanceProvider extends ChangeNotifier {
     return (totalAttended / totalClasses) * 100.0;
   }
 
-  bool get isOverallSafe => overallPercentage >= 75.0;
+  bool get isOverallSafe => totalClasses > 0 && overallPercentage >= 75.0;
 
-  int get atRiskCount => _subjects.where((s) => !s.isSafe).length;
-  int get safeCount => _subjects.where((s) => s.isSafe).length;
+  int get atRiskCount =>
+      _subjects.where((s) => s.totalClasses > 0 && !s.isSafe).length;
+  int get safeCount =>
+      _subjects.where((s) => s.totalClasses > 0 && s.isSafe).length;
 
   /// Returns the current AttendanceStatus for a given subject on today's date, or null.
   AttendanceStatus? getTodayStatusForSubject(String subjectId) {

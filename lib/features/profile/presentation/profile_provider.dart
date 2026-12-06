@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth, User;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/services/supabase_service.dart';
 import '../../storage/data/repositories/supabase_storage_repository.dart';
 import '../../storage/domain/repositories/storage_repository.dart';
 import '../data/repositories/supabase_profile_repository.dart';
@@ -69,29 +70,53 @@ class ProfileProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Records daily user activity and increments activeDays if this is a new calendar day.
+  /// Records daily user activity and computes consecutive daily streak.
   Future<void> recordActiveDay() async {
     if (_profile == null) return;
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final last = _profile!.lastActiveAt;
-    final isNewDay = last == null ||
-        last.year != now.year ||
-        last.month != now.month ||
-        last.day != now.day;
+    final lastDate = last != null ? DateTime(last.year, last.month, last.day) : null;
+    final diffDays = lastDate != null ? today.difference(lastDate).inDays : null;
 
-    if (isNewDay) {
-      final currentDays = _profile!.activeDays;
-      final updated = _profile!.copyWith(
-        activeDays: currentDays <= 0 ? 1 : currentDays + 1,
-        lastActiveAt: now,
-      );
-      _profile = updated;
-      notifyListeners();
+    if (diffDays == 0) {
+      // Ensure leaderboard_entries reflects current streak even if already recorded today.
       try {
-        await _repository.updateProfile(updated);
-      } catch (e) {
-        debugPrint('Active days sync note: $e');
-      }
+        await SupabaseService.instance.client
+            .from('leaderboard_entries')
+            .update({'streak_days': _profile!.activeDays})
+            .eq('user_id', _profile!.id);
+      } catch (_) {}
+      return;
+    }
+
+    final int newStreak = (diffDays == 1)
+        ? (_profile!.activeDays <= 0 ? 1 : _profile!.activeDays + 1)
+        : 1;
+
+    final updated = _profile!.copyWith(
+      activeDays: newStreak,
+      lastActiveAt: now,
+    );
+    _profile = updated;
+    notifyListeners();
+    try {
+      await _repository.updateProfile(updated);
+      try {
+        await SupabaseService.instance.client
+            .from('profiles')
+            .update({
+              'active_days': newStreak,
+              'last_active_at': now.toIso8601String(),
+            })
+            .eq('id', updated.id);
+      } catch (_) {}
+      await SupabaseService.instance.client
+          .from('leaderboard_entries')
+          .update({'streak_days': newStreak})
+          .eq('user_id', updated.id);
+    } catch (e) {
+      debugPrint('Active days sync note: $e');
     }
   }
 

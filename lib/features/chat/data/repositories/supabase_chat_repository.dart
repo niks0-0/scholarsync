@@ -41,6 +41,48 @@ class SupabaseChatRepository implements ChatRepository {
 
   SupabaseClient get _client => SupabaseService.instance.client;
 
+  static final Map<String, ({String name, String? avatar})> _senderCache = {};
+
+  Future<List<ChatMessage>> _enrichMessagesWithSenders(List<ChatMessage> messages) async {
+    final missingIds = messages
+        .where((m) =>
+            m.senderId.isNotEmpty &&
+            (m.senderName == null || m.senderName!.isEmpty) &&
+            !_senderCache.containsKey(m.senderId))
+        .map((m) => m.senderId)
+        .toSet()
+        .toList();
+
+    if (missingIds.isNotEmpty) {
+      try {
+        final rows = await _client
+            .from('profiles')
+            .select('id, full_name, avatar_url')
+            .inFilter('id', missingIds);
+        for (final row in rows as List<dynamic>) {
+          final m = row as Map<String, dynamic>;
+          final id = m['id']?.toString() ?? '';
+          final name = m['full_name']?.toString().trim() ?? '';
+          if (id.isNotEmpty && name.isNotEmpty) {
+            _senderCache[id] = (name: name, avatar: m['avatar_url']?.toString());
+          }
+        }
+      } catch (e) {
+        debugPrint('Chat sender profile lookup warning: $e');
+      }
+    }
+
+    return messages.map((m) {
+      if (m.senderName != null && m.senderName!.isNotEmpty) return m;
+      final cached = _senderCache[m.senderId];
+      if (cached == null) return m;
+      return m.copyWith(
+        senderName: cached.name,
+        senderAvatar: m.senderAvatar ?? cached.avatar,
+      );
+    }).toList();
+  }
+
   @override
   Future<List<ChatRoom>> fetchRooms({String? category, String? collegeId}) async {
     try {
@@ -119,7 +161,8 @@ class SupabaseChatRepository implements ChatRepository {
           .limit(limit);
 
       if (response is List) {
-        return response.map((data) => ChatMessage.fromJson(data as Map<String, dynamic>)).toList();
+        final list = response.map((data) => ChatMessage.fromJson(data as Map<String, dynamic>)).toList();
+        return _enrichMessagesWithSenders(list);
       }
       return [];
     } catch (e) {
@@ -135,7 +178,10 @@ class SupabaseChatRepository implements ChatRepository {
         .stream(primaryKey: ['id'])
         .eq('room_id', roomId)
         .order('created_at', ascending: true)
-        .map((records) => records.map((json) => ChatMessage.fromJson(json)).toList());
+        .asyncMap((records) {
+          final list = records.map((json) => ChatMessage.fromJson(json)).toList();
+          return _enrichMessagesWithSenders(list);
+        });
   }
 
   @override
@@ -156,7 +202,8 @@ class SupabaseChatRepository implements ChatRepository {
     };
 
     final response = await _client.from('chat_messages').insert(payload).select().single();
-    return ChatMessage.fromJson(response);
+    final enriched = await _enrichMessagesWithSenders([ChatMessage.fromJson(response)]);
+    return enriched.first;
   }
 
   @override

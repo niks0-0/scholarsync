@@ -166,7 +166,11 @@ class UserProfile {
     };
   }
 
-  Map<String, dynamic> toJson() => toDbMap();
+  Map<String, dynamic> toJson() => {
+        ...toDbMap(),
+        'active_days': activeDays,
+        'last_active_at': lastActiveAt?.toIso8601String(),
+      };
 
   UserProfile copyWith({
     String? email,

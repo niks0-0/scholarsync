@@ -446,6 +446,9 @@ class AdminProvider extends ChangeNotifier {
     try {
       await _repository.deleteStudentProfile(userId);
       _students.removeWhere((s) => s.id == userId);
+      _analytics = _analytics.copyWith(
+        totalStudents: (_analytics.totalStudents - 1).clamp(0, 999999),
+      );
       notifyListeners();
       return true;
     } catch (e) {
@@ -531,12 +534,15 @@ class AdminProvider extends ChangeNotifier {
         final index = _reports.indexWhere((r) => r.id == reportId);
         if (index != -1) {
           _reports[index] = _reports[index].copyWith(
-            status: 'resolved',
+            status: action == 'dismissed' ? 'dismissed' : 'resolved',
             resolutionAction: action,
             resolutionNotes: notes,
             resolvedAt: DateTime.now(),
           );
         }
+        _analytics = _analytics.copyWith(
+          pendingReports: (_analytics.pendingReports - 1).clamp(0, 999999),
+        );
         notifyListeners();
       }
       return success;

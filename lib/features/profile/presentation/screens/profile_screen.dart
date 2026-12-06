@@ -1004,7 +1004,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        '${myEntry?.score ?? 1850}',
+                                        '${myEntry?.score ?? 0}',
                                         style: const TextStyle(
                                           fontSize: 18,
                                           fontWeight: FontWeight.w900,
@@ -1039,7 +1039,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        '${myEntry?.streakDays ?? 14}d 🔥',
+                                        '${((profile?.activeDays ?? 0) > 0) ? profile!.activeDays : (myEntry?.streakDays ?? 0)}d 🔥',
                                         style: const TextStyle(
                                           fontSize: 16,
                                           fontWeight: FontWeight.w900,

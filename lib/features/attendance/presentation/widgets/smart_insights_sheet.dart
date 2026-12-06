@@ -65,6 +65,29 @@ class _SmartInsightsSheetState extends State<SmartInsightsSheet>
     if (clean.isEmpty || _isAiThinking) return;
 
     _questionController.clear();
+    if (!widget.subjects.any((subject) => subject.totalClasses > 0)) {
+      setState(() {
+        _aiMessages.addAll([
+          AttendanceAiMessage(
+            id: DateTime.now().millisecondsSinceEpoch.toString(),
+            text: clean,
+            isUser: true,
+            timestamp: DateTime.now(),
+          ),
+          AttendanceAiMessage(
+            id: (DateTime.now().millisecondsSinceEpoch + 1).toString(),
+            text: 'No attendance classes have been recorded yet, so I can’t '
+                'give reliable percentage or bunk advice. Mark attendance first, '
+                'then ask again.',
+            isUser: false,
+            timestamp: DateTime.now(),
+          ),
+        ]);
+      });
+      _scrollQaToBottom();
+      return;
+    }
+
     setState(() {
       _aiMessages.add(
         AttendanceAiMessage(
@@ -202,7 +225,12 @@ class _SmartInsightsSheetState extends State<SmartInsightsSheet>
   SubjectAttendance? get _selected {
     if (widget.subjects.isEmpty) return null;
     final idx = _selectedSubjectIndex ?? 0;
-    if (idx >= widget.subjects.length) return widget.subjects.first;
+    if (idx >= widget.subjects.length) {
+      return widget.subjects.firstWhere(
+        (subject) => subject.totalClasses > 0,
+        orElse: () => widget.subjects.first,
+      );
+    }
     return widget.subjects[idx];
   }
 
@@ -879,9 +907,21 @@ class _SmartInsightsSheetState extends State<SmartInsightsSheet>
       );
     }
 
-    final currentPct = currentSub.totalClasses > 0
-        ? (currentSub.attendedClasses / currentSub.totalClasses) * 100.0
-        : 100.0;
+    if (currentSub.totalClasses <= 0) {
+      return Center(
+        child: Text(
+          'No attendance records for this subject yet.',
+          style: TextStyle(
+            color: isDark
+                ? AppColors.darkTextSecondary
+                : AppColors.textSecondary,
+          ),
+        ),
+      );
+    }
+
+    final currentPct =
+        (currentSub.attendedClasses / currentSub.totalClasses) * 100.0;
 
     final simulatedPct = SmartAttendanceInsightsEngine.simulateFuturePercentage(
       currentAttended: currentSub.attendedClasses,
@@ -933,13 +973,12 @@ class _SmartInsightsSheetState extends State<SmartInsightsSheet>
                 items: widget.subjects.asMap().entries.map((entry) {
                   final s = entry.value;
                   final p = s.totalClasses > 0
-                      ? (s.attendedClasses / s.totalClasses * 100)
-                          .toStringAsFixed(1)
-                      : '100.0';
+                      ? '${(s.attendedClasses / s.totalClasses * 100).toStringAsFixed(1)}%'
+                      : 'not tracked';
                   return DropdownMenuItem<int>(
                     value: entry.key,
                     child: Text(
-                      '${s.subjectName} ($p%)',
+                      '${s.subjectName} ($p)',
                       style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -1151,10 +1190,16 @@ class _SmartInsightsSheetState extends State<SmartInsightsSheet>
       separatorBuilder: (_, i) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final sub = widget.subjects[index];
-        final pct = sub.totalClasses > 0
+        final hasRecords = sub.totalClasses > 0;
+        final pct = hasRecords
             ? (sub.attendedClasses / sub.totalClasses * 100.0)
-            : 100.0;
-        final isSafe = pct >= _targetPct;
+            : 0.0;
+        final isSafe = hasRecords && pct >= _targetPct;
+        final statusColor = !hasRecords
+            ? (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary)
+            : isSafe
+                ? AppColors.success
+                : AppColors.error;
 
         final safeBunks = SmartAttendanceInsightsEngine.safeBunksAvailable(
           attended: sub.attendedClasses,
@@ -1175,9 +1220,7 @@ class _SmartInsightsSheetState extends State<SmartInsightsSheet>
                 : AppColors.surfaceVariant,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: isSafe
-                  ? AppColors.success.withValues(alpha: 0.3)
-                  : AppColors.error.withValues(alpha: 0.3),
+              color: statusColor.withValues(alpha: 0.3),
             ),
           ),
           child: Column(
@@ -1201,16 +1244,15 @@ class _SmartInsightsSheetState extends State<SmartInsightsSheet>
                       vertical: 4,
                     ),
                     decoration: BoxDecoration(
-                      color: (isSafe ? AppColors.success : AppColors.error)
-                          .withValues(alpha: 0.15),
+                      color: statusColor.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      '${pct.toStringAsFixed(1)}%',
+                      hasRecords ? '${pct.toStringAsFixed(1)}%' : 'Not tracked',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
-                        color: isSafe ? AppColors.success : AppColors.error,
+                        color: statusColor,
                       ),
                     ),
                   ),
@@ -1218,7 +1260,9 @@ class _SmartInsightsSheetState extends State<SmartInsightsSheet>
               ),
               const SizedBox(height: 8),
               Text(
-                '${sub.attendedClasses} attended / ${sub.totalClasses} held',
+                hasRecords
+                    ? '${sub.attendedClasses} attended / ${sub.totalClasses} held'
+                    : 'No classes recorded yet',
                 style: TextStyle(
                   fontSize: 12,
                   color: isDark
@@ -1237,13 +1281,15 @@ class _SmartInsightsSheetState extends State<SmartInsightsSheet>
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  isSafe
-                      ? '🛡️ Safe to miss up to $safeBunks lecture${safeBunks == 1 ? '' : 's'} before dropping below ${_targetPct.toInt()}%. '
-                      : '⚠️ Must attend the next $needToAttend lecture${needToAttend == 1 ? '' : 's'} consecutively to reach ${_targetPct.toInt()}%.',
+                  !hasRecords
+                      ? 'Record attendance to get accurate attendance advice.'
+                      : isSafe
+                          ? '🛡️ Safe to miss up to $safeBunks lecture${safeBunks == 1 ? '' : 's'} before dropping below ${_targetPct.toInt()}%. '
+                          : '⚠️ Must attend the next $needToAttend lecture${needToAttend == 1 ? '' : 's'} consecutively to reach ${_targetPct.toInt()}%.',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: isSafe ? AppColors.success : AppColors.error,
+                    color: statusColor,
                   ),
                 ),
               ),

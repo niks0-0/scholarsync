@@ -52,7 +52,10 @@ class SupabaseAdminRepository implements AdminRepository {
       List<UserProfile> recentProfiles = [];
 
       try {
-        final studentsRes = await client.from('profiles').select('id, branch, semester, role');
+        final studentsRes = await client
+            .from('profiles')
+            .select('id, branch, semester, role')
+            .neq('is_deleted', true);
         final List<dynamic> studentsList = (studentsRes as List).where((s) {
           final role = s['role'] as String?;
           return role != 'admin' && role != 'super_admin';
@@ -367,7 +370,7 @@ class SupabaseAdminRepository implements AdminRepository {
   }) async {
     try {
       final client = SupabaseService.instance.client;
-      var req = client.from('profiles').select();
+      var req = client.from('profiles').select().neq('is_deleted', true);
 
       if (collegeId != null && collegeId.isNotEmpty) {
         req = req.eq('college_id', collegeId);
@@ -460,19 +463,37 @@ class SupabaseAdminRepository implements AdminRepository {
 
   @override
   Future<void> deleteStudentProfile(String userId) async {
-    try {
-      final client = SupabaseService.instance.client;
-      await client.from('profiles').delete().eq('id', userId);
-    } catch (e) {
-      debugPrint('Hard delete fallback to soft delete for $userId: $e');
+    final client = SupabaseService.instance.client;
+    // Clean up child references that have FK to profiles(id)
+    final childTables = [
+      ('notifications', 'user_id'),
+      ('user_devices', 'user_id'),
+      ('rp_transactions', 'user_id'),
+      ('leaderboard_entries', 'user_id'),
+      ('attendance_records', 'user_id'),
+      ('timetable_entries', 'user_id'),
+      ('saved_resources', 'user_id'),
+      ('chat_room_members', 'user_id'),
+      ('notes', 'uploader_id'),
+    ];
+    for (final (table, col) in childTables) {
       try {
-        final client = SupabaseService.instance.client;
-        await client.from('profiles').update({
-          'is_deleted': true,
-          'deleted_at': DateTime.now().toIso8601String(),
-        }).eq('id', userId);
+        await client.from(table).delete().eq(col, userId);
       } catch (_) {}
     }
+
+    try {
+      await client.from('profiles').delete().eq('id', userId);
+      return;
+    } catch (e) {
+      debugPrint('Hard delete fallback to soft delete for $userId: $e');
+    }
+
+    // Soft-delete fallback; rethrow if this also fails so UI never fakes success
+    await client.from('profiles').update({
+      'is_deleted': true,
+      'deleted_at': DateTime.now().toIso8601String(),
+    }).eq('id', userId);
   }
 
 
@@ -583,12 +604,22 @@ class SupabaseAdminRepository implements AdminRepository {
   Future<int> bulkModerateNotes(List<String> noteIds, String targetStatus, {String? reason}) async {
     try {
       final client = SupabaseService.instance.client;
-      final dynamic res = await client.rpc('bulk_moderate_notes', params: {
-        'note_ids': noteIds,
-        'target_status': targetStatus,
-        'reason': reason,
-      });
-      return (res as num?)?.toInt() ?? noteIds.length;
+      try {
+        final dynamic res = await client.rpc('bulk_moderate_notes', params: {
+          'note_ids': noteIds,
+          'target_status': targetStatus,
+          'reason': reason,
+        });
+        return (res as num?)?.toInt() ?? noteIds.length;
+      } catch (rpcErr) {
+        debugPrint('bulk_moderate_notes RPC fallback ($rpcErr)');
+        await client.from('notes').update({
+          'status': targetStatus,
+          'rejection_reason': targetStatus == 'rejected' ? reason : null,
+          'updated_at': DateTime.now().toIso8601String(),
+        }).inFilter('id', noteIds);
+        return noteIds.length;
+      }
     } catch (e) {
       debugPrint('Error in bulkModerateNotes: $e');
       rethrow;
@@ -694,12 +725,65 @@ class SupabaseAdminRepository implements AdminRepository {
   Future<bool> resolveModerationReport(String reportId, String action, String notes) async {
     try {
       final client = SupabaseService.instance.client;
-      final dynamic res = await client.rpc('resolve_moderation_report', params: {
-        'p_report_id': reportId,
-        'p_resolution_action': action,
-        'p_resolution_notes': notes,
-      });
-      return res as bool? ?? true;
+      try {
+        final dynamic res = await client.rpc('resolve_moderation_report', params: {
+          'p_report_id': reportId,
+          'p_resolution_action': action,
+          'p_resolution_notes': notes,
+        });
+        if (res == true) return true;
+      } catch (rpcErr) {
+        debugPrint('resolve_moderation_report RPC fallback ($rpcErr)');
+      }
+
+      // Direct table fallback + enforce side effects (remove content / suspend user / notify)
+      final reportRow = await client
+          .from('moderation_reports')
+          .select('entity_type, entity_id, reported_user_id')
+          .eq('id', reportId)
+          .maybeSingle();
+
+      await client.from('moderation_reports').update({
+        'status': action == 'dismissed' ? 'dismissed' : 'resolved',
+        'resolution_action': action,
+        'resolution_notes': notes,
+        'resolved_at': DateTime.now().toIso8601String(),
+      }).eq('id', reportId);
+
+      final entityType = reportRow?['entity_type']?.toString();
+      final entityId = reportRow?['entity_id']?.toString();
+      final reportedUserId = reportRow?['reported_user_id']?.toString();
+
+      if (action == 'deleted_content' && entityId != null && entityId.isNotEmpty) {
+        if (entityType == 'message' || entityType == 'chat_message') {
+          await client.from('chat_messages').update({
+            'status': 'removed',
+            'removed_reason': notes,
+            'updated_at': DateTime.now().toIso8601String(),
+          }).eq('id', entityId);
+        }
+      } else if (action == 'banned_user' && reportedUserId != null && reportedUserId.isNotEmpty) {
+        await client.from('profiles').update({
+          'is_suspended': true,
+          'suspension_reason': notes.isNotEmpty ? notes : 'Suspended by moderation',
+        }).eq('id', reportedUserId);
+      }
+
+      if (reportedUserId != null &&
+          reportedUserId.isNotEmpty &&
+          (action == 'warned' || action == 'muted_user' || action == 'banned_user')) {
+        try {
+          await client.from('notifications').insert({
+            'user_id': reportedUserId,
+            'title': 'Moderation Notice ($action)',
+            'body': notes.isNotEmpty ? notes : 'An administrator reviewed a moderation report.',
+            'module': 'admin',
+            'priority': 'high',
+            'is_read': false,
+          });
+        } catch (_) {}
+      }
+      return true;
     } catch (e) {
       debugPrint('Error resolving report: $e');
       rethrow;

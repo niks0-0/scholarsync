@@ -11,7 +11,7 @@ import '../data/repositories/supabase_chat_repository.dart';
 
 class ChatProvider extends ChangeNotifier {
   ChatProvider({ChatRepository? repository})
-      : _repository = repository ?? const SupabaseChatRepository();
+    : _repository = repository ?? const SupabaseChatRepository();
 
   final ChatRepository _repository;
 
@@ -25,6 +25,7 @@ class ChatProvider extends ChangeNotifier {
   List<ChatMessage> _messages = [];
   bool _isLoadingMessages = false;
   StreamSubscription<List<ChatMessage>>? _messageSubscription;
+  Timer? _roomPollTimer;
   final Map<String, Map<String, int>> _localReactions = {};
   final Map<String, String> _userReactions = {};
   DateTime? _lastChatPointAt;
@@ -81,6 +82,8 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
 
     await _messageSubscription?.cancel();
+    _roomPollTimer?.cancel();
+    _roomPollTimer = null;
 
     try {
       // Auto-join member
@@ -92,28 +95,34 @@ class ChatProvider extends ChangeNotifier {
       _isLoadingMessages = false;
       notifyListeners();
 
-      // Listen to Realtime stream
+      // Firebase ID tokens lack the Supabase Realtime role claim; poll the room.
       final knownMsgIds = fetched.map((m) => m.id).toSet();
       final currentUid = FirebaseAuth.instance.currentUser?.uid;
-      _messageSubscription = _repository.streamRoomMessages(room.id).listen((liveMessages) {
-        for (final msg in liveMessages) {
-          if (!knownMsgIds.contains(msg.id)) {
-            knownMsgIds.add(msg.id);
-            if (msg.senderId != currentUid) {
-              NotificationService.instance.showSystemNotification(
-                id: ('chat_${msg.id}').hashCode & 0x7fffffff,
-                title: '${room.name}: ${msg.senderName}',
-                body: msg.content,
-                isAlert: false,
-                payload: '/community',
-              );
+      _roomPollTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
+        if (_currentRoom?.id != room.id) return;
+        try {
+          final latest = await _repository.fetchRoomMessages(room.id);
+          bool hasNew = false;
+          for (final msg in latest) {
+            if (!knownMsgIds.contains(msg.id)) {
+              knownMsgIds.add(msg.id);
+              hasNew = true;
+              if (msg.senderId != currentUid) {
+                NotificationService.instance.showSystemNotification(
+                  id: ('chat_${msg.id}').hashCode & 0x7fffffff,
+                  title: '${room.name}: ${msg.senderName ?? 'Student'}',
+                  body: msg.content,
+                  isAlert: false,
+                  payload: '/community',
+                );
+              }
             }
           }
-        }
-        _mergeLocalReactions(liveMessages);
-        notifyListeners();
-      }, onError: (err) {
-        debugPrint('Realtime stream subscription notice: $err');
+          if (hasNew || latest.length != _messages.length) {
+            _mergeLocalReactions(latest);
+            notifyListeners();
+          }
+        } catch (_) {}
       });
     } catch (e) {
       debugPrint('Error entering room: $e');
@@ -138,10 +147,16 @@ class ChatProvider extends ChangeNotifier {
         content: content,
         replyToId: replyToId,
       );
-      // Realtime stream will receive the confirmed event
+      // Immediately append confirmed message so sender sees it without manual refresh
+      if (!_messages.any((m) => m.id == msg.id)) {
+        _messages = [..._messages, msg];
+        notifyListeners();
+      }
       final now = DateTime.now();
-      if (_lastChatPointAt == null ||
-          now.difference(_lastChatPointAt!).inSeconds >= PointsEngine.actionCooldownSeconds) {
+      if (PointsEngine.isEligibleChatQuestion(content) &&
+          (_lastChatPointAt == null ||
+              now.difference(_lastChatPointAt!).inSeconds >=
+                  PointsEngine.actionCooldownSeconds)) {
         _lastChatPointAt = now;
         SupabaseLeaderboardRepository().awardPoints(
           uid: senderId,
@@ -246,6 +261,8 @@ class ChatProvider extends ChangeNotifier {
   }
 
   void leaveCurrentRoom() {
+    _roomPollTimer?.cancel();
+    _roomPollTimer = null;
     _messageSubscription?.cancel();
     _messageSubscription = null;
     _currentRoom = null;
@@ -255,6 +272,7 @@ class ChatProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _roomPollTimer?.cancel();
     _messageSubscription?.cancel();
     super.dispose();
   }

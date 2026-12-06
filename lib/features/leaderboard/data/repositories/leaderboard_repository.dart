@@ -108,7 +108,10 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
             final map = Map<String, dynamic>.from(row as Map);
             final uid = map['user_id']?.toString();
             if (uid != null && uid.isNotEmpty) {
-              scoreByUid[uid] = map;
+              final current = scoreByUid[uid];
+              final score = (map['score'] as num?)?.toInt() ?? 0;
+              final currentScore = (current?['score'] as num?)?.toInt() ?? -1;
+              if (score > currentScore) scoreByUid[uid] = map;
             }
           }
         }
@@ -148,15 +151,19 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
     String? currentUid,
   }) {
     final merged = <Map<String, dynamic>>[];
+    final seenUids = <String>{};
     for (final p in profileRows) {
       final profile = Map<String, dynamic>.from(p as Map);
       final uid = profile['id']?.toString() ?? '';
-      if (uid.isEmpty) continue;
+      if (uid.isEmpty || !seenUids.add(uid)) continue;
       final scoreRow = scoreByUid[uid];
       final score = (scoreRow?['score'] as num?)?.toInt() ?? 0;
       final tier = scoreRow?['badge_tier']?.toString() ?? PointsEngine.calculateBadgeTier(score);
       final badgeTitle = scoreRow?['badge_title']?.toString() ??
           '${tier[0].toUpperCase()}${tier.substring(1)} Scholar';
+      final scoreStreak = (scoreRow?['streak_days'] as num?)?.toInt() ?? 0;
+      final profileStreak = (profile['active_days'] as num?)?.toInt() ?? 0;
+      final streakDays = scoreStreak > 0 ? scoreStreak : profileStreak;
       merged.add({
         'id': scoreRow?['id']?.toString() ?? uid,
         'user_id': uid,
@@ -171,7 +178,7 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
         'college_name': scoreRow?['college_name'] ?? 'Campus',
         'department_name': scoreRow?['department_name'] ?? profile['branch'] ?? 'General',
         'semester': scoreRow?['semester'] ?? profile['semester'] ?? 1,
-        'streak_days': scoreRow?['streak_days'] ?? 0,
+        'streak_days': streakDays,
       });
     }
 
@@ -213,7 +220,22 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
             .toList();
       }
 
-      return filtered.take(50).toList().asMap().entries.map((e) {
+      final byUserId = <String, Map<String, dynamic>>{};
+      for (final row in filtered) {
+        final uid = row['user_id']?.toString() ?? '';
+        if (uid.isEmpty) continue;
+        final current = byUserId[uid];
+        final score = (row['score'] as num?)?.toInt() ?? 0;
+        final currentScore = (current?['score'] as num?)?.toInt() ?? -1;
+        if (score > currentScore) {
+          byUserId[uid] = Map<String, dynamic>.from(row);
+        }
+      }
+
+      final uniqueRows = byUserId.values.toList()
+        ..sort((a, b) => ((b['score'] as num?)?.toInt() ?? 0)
+            .compareTo((a['score'] as num?)?.toInt() ?? 0));
+      return uniqueRows.take(50).asMap().entries.map((e) {
         final map = Map<String, dynamic>.from(e.value);
         map['rank'] = e.key + 1;
         return LeaderboardEntry.fromJson(map, currentUid: currentUid);
@@ -279,18 +301,21 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
       String? resolvedDept = departmentName;
       int? resolvedSem = semester;
       String? resolvedAvatar = avatarUrl;
-      if (displayName == null || displayName.isEmpty) {
-        try {
-          final p = await _client.from('profiles').select().eq('id', uid).maybeSingle();
-          if (p != null) {
+      int resolvedStreak = 1;
+      try {
+        final p = await _client.from('profiles').select().eq('id', uid).maybeSingle();
+        if (p != null) {
+          if (displayName == null || displayName.isEmpty) {
             resolvedName = p['full_name']?.toString() ?? resolvedName;
-            resolvedCollegeId ??= p['college_id']?.toString();
-            resolvedDept ??= p['branch']?.toString();
-            resolvedSem ??= (p['semester'] as num?)?.toInt();
-            resolvedAvatar ??= p['avatar_url']?.toString();
           }
-        } catch (_) {}
-      }
+          resolvedCollegeId ??= p['college_id']?.toString();
+          resolvedDept ??= p['branch']?.toString();
+          resolvedSem ??= (p['semester'] as num?)?.toInt();
+          resolvedAvatar ??= p['avatar_url']?.toString();
+          final activeDays = (p['active_days'] as num?)?.toInt() ?? 0;
+          if (activeDays > 0) resolvedStreak = activeDays;
+        }
+      } catch (_) {}
 
       // 4. Upsert category entry AND overall Academic entry
       final categoriesToUpdate = <LeaderboardType>{
@@ -303,6 +328,8 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
             .select()
             .eq('user_id', uid)
             .eq('category', cat.name)
+            .order('updated_at', ascending: false)
+            .limit(1)
             .maybeSingle();
 
         final currentScore = (existing?['score'] as num?)?.toInt() ?? 0;
@@ -322,6 +349,7 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
           if (resolvedDept != null) 'department_name': resolvedDept,
           if (resolvedSem != null) 'semester': resolvedSem,
           if (resolvedAvatar != null) 'avatar_url': resolvedAvatar,
+          'streak_days': resolvedStreak,
           'updated_at': DateTime.now().toIso8601String(),
         };
 
@@ -367,8 +395,10 @@ class SupabaseLeaderboardRepository implements LeaderboardRepository {
           .eq('user_id', uid);
 
       final list = (response as List<dynamic>).map((e) {
-        final b = e['badges'] as Map<String, dynamic>? ?? {};
-        return BadgeItem.fromJson(b);
+        final row = Map<String, dynamic>.from(e as Map);
+        final badge = Map<String, dynamic>.from(row['badges'] as Map? ?? {});
+        badge['date_earned'] = row['date_earned'];
+        return BadgeItem.fromJson(badge);
       }).toList();
 
       if (list.isNotEmpty) return list;

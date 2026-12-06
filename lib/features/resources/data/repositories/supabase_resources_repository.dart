@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -21,7 +21,7 @@ abstract class ResourcesRepository {
     required String bookmarkId,
   });
   Future<String?> uploadStudyDocument({
-    required File file,
+    required Uint8List bytes,
     required String fileName,
     required String subjectId,
   });
@@ -40,58 +40,22 @@ class SupabaseResourcesRepository implements ResourcesRepository {
   Future<List<StudyNote>> fetchSubjectNotes({String? subjectId, String? category}) async {
     final List<StudyNote> results = [];
     try {
-      // 1. Fetch official and admin study notes from 'notes'
-      try {
-        var notesQuery = _client
-            .from('notes')
-            .select('*, profiles(full_name), subjects(subject_name)')
-            .eq('is_deleted', false)
-            .eq('status', 'approved');
-        if (subjectId != null && subjectId.isNotEmpty) {
-          notesQuery = notesQuery.eq('subject_id', subjectId);
-        }
-        final notesRes = await notesQuery.order('created_at', ascending: false).limit(50);
-        if (notesRes is List) {
-          results.addAll(
-            notesRes.map<StudyNote>((item) => StudyNote.fromJson(item as Map<String, dynamic>)),
-          );
-        }
-      } catch (e) {
-        debugPrint('Note catalog query note: $e');
+      var notesQuery = _client
+          .from('notes')
+          .select('*, profiles(full_name), subjects(subject_name)')
+          .eq('is_deleted', false)
+          .eq('status', 'approved');
+      if (subjectId != null && subjectId.isNotEmpty) {
+        notesQuery = notesQuery.eq('subject_id', subjectId);
       }
-
-      // 2. Fetch shared files from chatroom attachments
-      try {
-        var attQuery = _client.from('chatroom_attachments').select().eq('is_available', true);
-        if (subjectId != null && subjectId.isNotEmpty) {
-          attQuery = attQuery.eq('subject_id', subjectId);
+      final notesRes = await notesQuery.order('created_at', ascending: false).limit(50);
+      if (notesRes is List) {
+        final seenFiles = <String>{};
+        for (final item in notesRes) {
+          final note = StudyNote.fromJson(item as Map<String, dynamic>);
+          final key = note.fileUrl.trim().isEmpty ? note.id : note.fileUrl.trim();
+          if (seenFiles.add(key)) results.add(note);
         }
-        final attRes = await attQuery.order('created_at', ascending: false).limit(50);
-        if (attRes is List) {
-          results.addAll(
-            attRes.map<StudyNote>((data) {
-              final m = data as Map<String, dynamic>;
-              final rawPath = m['storage_path']?.toString() ?? '';
-              final fileUrl = (rawPath.startsWith('http://') || rawPath.startsWith('https://'))
-                  ? rawPath
-                  : _client.storage.from('study-notes').getPublicUrl(rawPath);
-              return StudyNote(
-                id: m['id']?.toString() ?? '',
-                title: m['file_name']?.toString() ?? 'Study Document',
-                subjectId: m['subject_id']?.toString() ?? '',
-                subjectName: 'Shared Resource',
-                uploaderId: m['uploader_id']?.toString() ?? '',
-                uploaderName: 'Contributor',
-                fileUrl: fileUrl,
-                fileSizeBytes: (m['file_size_bytes'] as num?)?.toInt() ?? 1024,
-                status: 'approved',
-                createdAt: m['created_at'] != null ? DateTime.tryParse(m['created_at'].toString()) : null,
-              );
-            }),
-          );
-        }
-      } catch (e) {
-        debugPrint('Attachment query note: $e');
       }
 
       return results;
@@ -186,15 +150,13 @@ class SupabaseResourcesRepository implements ResourcesRepository {
 
   @override
   Future<String?> uploadStudyDocument({
-    required File file,
+    required Uint8List bytes,
     required String fileName,
     required String subjectId,
   }) async {
     try {
       final sanitizedName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
       final path = 'uploads/$subjectId/${DateTime.now().millisecondsSinceEpoch}_$sanitizedName';
-      final bytes = await file.readAsBytes();
-
       String bucket = 'study-notes';
       try {
         await _client.storage.from(bucket).uploadBinary(

@@ -38,6 +38,7 @@ dependencies:
 
   # Web/URL Opening & Cryptography
   url_launcher: ^6.3.0
+  http: ^1.6.0
   crypto: ^3.0.3
 
   # Image Picker (Avatar Uploads)

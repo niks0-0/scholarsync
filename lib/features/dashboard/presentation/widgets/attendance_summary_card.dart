@@ -20,6 +20,7 @@ class AttendanceSummaryCard extends StatelessWidget {
     }
 
     final attendance = dashboard.attendance;
+    final hasRecords = attendance != null && attendance.totalClasses > 0;
 
     return Container(
       width: double.infinity,
@@ -81,15 +82,23 @@ class AttendanceSummaryCard extends StatelessWidget {
                         strokeWidth: 7,
                         backgroundColor: colorScheme.surface,
                         valueColor: AlwaysStoppedAnimation<Color>(
-                          attendance.isWarning ? AppColors.error : AppColors.success,
+                          attendance.isWarning
+                              ? AppColors.error
+                              : hasRecords
+                                  ? AppColors.success
+                                  : colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ),
                     Text(
-                      '${attendance.overallPercentage.toStringAsFixed(1)}%',
+                      hasRecords
+                          ? '${attendance.overallPercentage.toStringAsFixed(1)}%'
+                          : '—',
                       style: textTheme.labelLarge?.copyWith(
                         fontWeight: FontWeight.bold,
-                        color: attendance.isWarning ? AppColors.error : colorScheme.onSurface,
+                        color: attendance.isWarning
+                            ? AppColors.error
+                            : colorScheme.onSurface,
                       ),
                     ),
                   ],
@@ -100,7 +109,9 @@ class AttendanceSummaryCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Classes Attended: ${attendance.attendedClasses} / ${attendance.totalClasses}',
+                        hasRecords
+                            ? 'Classes Attended: ${attendance.attendedClasses} / ${attendance.totalClasses}'
+                            : 'No classes logged yet',
                         style: textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.bold,
                           color: colorScheme.onSurface,
@@ -110,7 +121,11 @@ class AttendanceSummaryCard extends StatelessWidget {
                       Text(
                         attendance.statusMessage,
                         style: textTheme.bodySmall?.copyWith(
-                          color: attendance.isWarning ? AppColors.error : AppColors.success,
+                          color: attendance.isWarning
+                              ? AppColors.error
+                              : hasRecords
+                                  ? AppColors.success
+                                  : colorScheme.onSurfaceVariant,
                           fontWeight: FontWeight.w600,
                         ),
                       ),

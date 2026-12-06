@@ -24,6 +24,8 @@ class CalendarProvider extends ChangeNotifier {
   String? _error;
   StreamSubscription<List<AcademicCalendarEvent>>? _calendarSub;
   Timer? _pollTimer;
+  String? _lastBranch;
+  int? _lastSemester;
   final StreamController<AcademicCalendarEvent> _liveAlertController =
       StreamController<AcademicCalendarEvent>.broadcast();
 
@@ -60,60 +62,45 @@ class CalendarProvider extends ChangeNotifier {
   }
 
   Future<void> loadEvents({String? branch, int? semester}) async {
+    _lastBranch = branch ?? _lastBranch;
+    _lastSemester = semester ?? _lastSemester;
+    final resolvedBranch = branch ?? _lastBranch;
+    final resolvedSemester = semester ?? _lastSemester;
+
     _isLoading = true;
     _error = null;
     notifyListeners();
 
     try {
       final fetched = await _repository.getAcademicCalendarEvents(
-        branch: branch,
-        semester: semester,
+        branch: resolvedBranch,
+        semester: resolvedSemester,
         eventType: _selectedCategory == 'all' ? null : _selectedCategory,
       );
       _events = fetched;
 
-      // Subscribe to live Realtime updates on academic_calendar
+      // Firebase ID tokens lack the Supabase Realtime role claim; use polling.
       await _calendarSub?.cancel();
+      _calendarSub = null;
+      _pollTimer?.cancel();
       final knownIds = _events.map((e) => e.id).toSet();
-      _calendarSub = _repository
-          .streamAcademicCalendarEvents(
+      _pollTimer = Timer.periodic(const Duration(seconds: 12), (_) async {
+        try {
+          final latest = await _repository.getAcademicCalendarEvents(
+            branch: resolvedBranch,
+            semester: resolvedSemester,
             eventType: _selectedCategory == 'all' ? null : _selectedCategory,
-          )
-          .listen(
-            (liveEvents) {
-              if (liveEvents.isEmpty && _events.isNotEmpty) return;
-              for (final ev in liveEvents) {
-                if (!knownIds.contains(ev.id)) {
-                  knownIds.add(ev.id);
-                  _liveAlertController.add(ev);
-                }
-              }
-              _events = liveEvents;
-              notifyListeners();
-            },
-            onError: (e) {
-              debugPrint('Calendar stream fallback to polling: $e');
-              _calendarSub?.cancel();
-              _calendarSub = null;
-              _pollTimer ??= Timer.periodic(const Duration(seconds: 12), (_) async {
-                try {
-                  final latest = await _repository.getAcademicCalendarEvents(
-                    branch: branch,
-                    semester: semester,
-                    eventType: _selectedCategory == 'all' ? null : _selectedCategory,
-                  );
-                  for (final ev in latest) {
-                    if (!knownIds.contains(ev.id)) {
-                      knownIds.add(ev.id);
-                      _liveAlertController.add(ev);
-                    }
-                  }
-                  _events = latest;
-                  notifyListeners();
-                } catch (_) {}
-              });
-            },
           );
+          for (final event in latest) {
+            if (!event.id.startsWith('personal_') && !knownIds.contains(event.id)) {
+              knownIds.add(event.id);
+              _liveAlertController.add(event);
+            }
+          }
+          _events = latest;
+          notifyListeners();
+        } catch (_) {}
+      });
     } catch (e) {
       _error = 'Failed to load calendar events: $e';
     } finally {

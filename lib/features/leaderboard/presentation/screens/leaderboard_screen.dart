@@ -66,6 +66,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         ),
         title: const Text('Leaderboard & Ranks'),
         actions: [
+          IconButton(
+            onPressed: _showScoringRules,
+            icon: const Icon(Icons.rule_rounded),
+            tooltip: 'Scoring rules',
+          ),
           // Timeframe Filter Menu
           PopupMenuButton<TimeframeFilter>(
             icon: const Icon(Icons.calendar_today_rounded, size: 20),
@@ -225,6 +230,77 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       bottomNavigationBar: myEntry != null
           ? _buildStickyMyRankBar(myEntry, isDark)
           : null,
+    );
+  }
+
+  void _showScoringRules() {
+    const rules = <(String, PointActionType)>[
+      ('Meaningful question in a chatroom', PointActionType.helpfulComment),
+      (
+        'Mark attendance as present or proxy',
+        PointActionType.attendanceRecorded,
+      ),
+      (
+        'Present/proxy mark at 90%+ overall attendance',
+        PointActionType.attendanceBonusElite,
+      ),
+      ('Complete an assignment', PointActionType.assignmentSubmitted),
+      ('Upload study notes', PointActionType.notesUploaded),
+      (
+        'Get uploaded notes approved by an admin',
+        PointActionType.verifiedNotesBonus,
+      ),
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'How to earn RP',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 12),
+              ...rules.map(
+                (rule) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(rule.$1)),
+                      const SizedBox(width: 12),
+                      Text(
+                        '+${PointsEngine.getPointsFor(rule.$2)} RP',
+                        style: const TextStyle(
+                          color: AppColors.primary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Divider(height: 24),
+              Text(
+                'A chatroom question needs at least 3 words and 15 characters '
+                'after greetings are removed, and must include ? or a question '
+                'word. Greeting-only and short filler messages earn 0 RP. '
+                'Chat RP has a ${PointsEngine.actionCooldownSeconds}-second cooldown per active '
+                'app session. Daily RP is capped at ${PointsEngine.dailyPointCap}.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

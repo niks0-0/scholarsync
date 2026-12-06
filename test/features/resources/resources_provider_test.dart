@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scholarsync/features/admin/domain/models/study_note.dart';
 import 'package:scholarsync/features/resources/data/repositories/supabase_resources_repository.dart';
@@ -62,7 +62,7 @@ class MockResourcesRepository implements ResourcesRepository {
 
   @override
   Future<String?> uploadStudyDocument({
-    required File file,
+    required Uint8List bytes,
     required String fileName,
     required String subjectId,
   }) async {

@@ -80,7 +80,7 @@ class SmartAttendanceInsightsEngine {
   /// Standard percentage calculation: (attended / held) * 100
   /// Guards against division by zero and negative values.
   static double calculatePercentage(int attended, int held) {
-    if (held <= 0) return 100.0;
+    if (held <= 0) return 0.0;
     final clampedAttended = math.max(0, math.min(attended, held));
     final pct = (clampedAttended / held) * 100.0;
     return double.parse(pct.toStringAsFixed(1));
@@ -157,7 +157,7 @@ class SmartAttendanceInsightsEngine {
 
     final totalMissed = math.max(0, totalHeld - totalAttended);
     final overallPct = calculatePercentage(totalAttended, totalHeld);
-    final isOverallSafe = overallPct >= targetPct;
+    final isOverallSafe = totalHeld > 0 && overallPct >= targetPct;
 
     final subjectsBelow = <SubjectAttendance>[];
     final subjectsAbove = <SubjectAttendance>[];
@@ -171,6 +171,7 @@ class SmartAttendanceInsightsEngine {
     int totalRecoverNeeded = 0;
 
     for (final s in subjects) {
+      if (s.totalClasses <= 0) continue;
       final p = s.totalClasses > 0
           ? (s.attendedClasses / s.totalClasses) * 100.0
           : 100.0;
@@ -205,25 +206,25 @@ class SmartAttendanceInsightsEngine {
 
     final cards = <SmartInsightCard>[];
 
-    if (subjects.isEmpty) {
+    if (totalHeld == 0) {
       cards.add(
         const SmartInsightCard(
-          id: 'empty_tracker',
+          id: 'no_attendance_records',
           category: InsightCategory.subjectAnalysis,
-          question: 'No subjects tracked yet',
-          answer: 'Add your semester subjects to unlock instant attendance recovery insights, safe bunk calculations, and future predictions.',
+          question: 'No attendance records yet',
+          answer: 'Record at least one class to see accurate attendance percentages, recovery guidance, and safe-bunk calculations.',
           iconName: 'info_outline',
           severity: 'normal',
           actionLabel: 'Add Subject',
         ),
       );
       return AttendanceAnalysisReport(
-        overallPercentage: 100.0,
+        overallPercentage: 0.0,
         totalHeld: 0,
         totalAttended: 0,
         totalMissed: 0,
         targetPercentage: targetPct,
-        isOverallSafe: true,
+        isOverallSafe: false,
         totalSafeBunks: 0,
         totalClassesToRecover: 0,
         highestSubject: null,

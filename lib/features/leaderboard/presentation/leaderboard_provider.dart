@@ -23,6 +23,8 @@ class LeaderboardProvider extends ChangeNotifier {
   StreamSubscription<List<LeaderboardEntry>>? _leaderboardSub;
   Timer? _pollTimer;
   final Map<PointActionType, DateTime> _lastActionTime = {};
+  String? _lastCollegeId;
+  String? _lastDepartmentId;
 
   // Getters
   LeaderboardType get selectedType => _selectedType;
@@ -62,6 +64,11 @@ class LeaderboardProvider extends ChangeNotifier {
     String? collegeId,
     String? departmentId,
   }) async {
+    _lastCollegeId = collegeId ?? _lastCollegeId;
+    _lastDepartmentId = departmentId ?? _lastDepartmentId;
+    final resolvedCollegeId = collegeId ?? _lastCollegeId;
+    final resolvedDepartmentId = departmentId ?? _lastDepartmentId;
+
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -71,83 +78,56 @@ class LeaderboardProvider extends ChangeNotifier {
         type: _selectedType,
         timeframe: _selectedTimeframe,
         scope: _selectedScope,
-        collegeId: collegeId,
-        departmentId: departmentId,
+        collegeId: resolvedCollegeId,
+        departmentId: resolvedDepartmentId,
         currentUid: currentUid,
       );
       _entries = results;
 
       if (currentUid != null) {
-        _currentUserEntry = await _repository.getUserRank(
-          uid: currentUid,
-          type: _selectedType,
-        );
+        _currentUserEntry = results.cast<LeaderboardEntry?>().firstWhere(
+              (e) => e?.userId == currentUid,
+              orElse: () => null,
+            ) ??
+            await _repository.getUserRank(
+              uid: currentUid,
+              type: _selectedType,
+            );
         _userBadges = await _repository.getUserBadges(currentUid);
       }
 
-      // Subscribe to live Realtime updates on leaderboard_entries
-      await _leaderboardSub?.cancel();
-      _leaderboardSub = _repository
-          .streamLeaderboard(
+      Future<void> refreshSilently() async {
+        try {
+          final merged = await _repository.getLeaderboard(
             type: _selectedType,
+            timeframe: _selectedTimeframe,
             scope: _selectedScope,
-            collegeId: collegeId,
-            departmentId: departmentId,
+            collegeId: resolvedCollegeId,
+            departmentId: resolvedDepartmentId,
             currentUid: currentUid,
-          )
-          .listen(
-            (_) async {
-              final merged = await _repository.getLeaderboard(
-                type: _selectedType,
-                timeframe: _selectedTimeframe,
-                scope: _selectedScope,
-                collegeId: collegeId,
-                departmentId: departmentId,
-                currentUid: currentUid,
-              );
-              if (merged.isNotEmpty) {
-                _entries = merged;
-                if (currentUid != null) {
-                  for (final entry in merged) {
-                    if (entry.userId == currentUid) {
-                      _currentUserEntry = entry;
-                      break;
-                    }
-                  }
-                }
-                notifyListeners();
-              }
-            },
-            onError: (e) {
-              debugPrint('Leaderboard stream fallback to polling: $e');
-              _leaderboardSub?.cancel();
-              _leaderboardSub = null;
-              _pollTimer ??= Timer.periodic(const Duration(seconds: 12), (_) async {
-                try {
-                  final latest = await _repository.getLeaderboard(
-                    type: _selectedType,
-                    timeframe: _selectedTimeframe,
-                    scope: _selectedScope,
-                    collegeId: collegeId,
-                    departmentId: departmentId,
-                    currentUid: currentUid,
-                  );
-                  if (latest.isNotEmpty) {
-                    _entries = latest;
-                    if (currentUid != null) {
-                      for (final entry in latest) {
-                        if (entry.userId == currentUid) {
-                          _currentUserEntry = entry;
-                          break;
-                        }
-                      }
-                    }
-                    notifyListeners();
-                  }
-                } catch (_) {}
-              });
-            },
           );
+          if (merged.isNotEmpty) {
+            _entries = merged;
+            if (currentUid != null) {
+              for (final entry in merged) {
+                if (entry.userId == currentUid) {
+                  _currentUserEntry = entry;
+                  break;
+                }
+              }
+            }
+            notifyListeners();
+          }
+        } catch (_) {}
+      }
+
+      // Firebase ID tokens lack the Supabase Realtime role claim; use polling.
+      await _leaderboardSub?.cancel();
+      _leaderboardSub = null;
+
+      // Keep full list (including 0-RP profiles & streaks) live-synced periodically
+      _pollTimer?.cancel();
+      _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) => refreshSilently());
     } catch (e) {
       _errorMessage = 'Failed to load leaderboard: $e';
     } finally {

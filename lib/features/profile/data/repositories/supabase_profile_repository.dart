@@ -26,8 +26,23 @@ class SupabaseProfileRepository implements ProfileRepository {
           .maybeSingle();
 
       if (response != null) {
-        final profile = UserProfile.fromJson(response);
-        _cacheProfile(profile);
+        var profile = UserProfile.fromJson(response);
+        final cached = await _getCachedProfile(firebaseUid);
+        if (cached != null) {
+          // Preserve locally tracked streak if DB doesn't store active_days/last_active_at.
+          if ((response['active_days'] == null) && cached.activeDays > profile.activeDays) {
+            profile = profile.copyWith(
+              activeDays: cached.activeDays,
+              lastActiveAt: cached.lastActiveAt,
+            );
+          }
+          // Never downgrade a completed local profile to an incomplete DB row.
+          if (cached.onboardingCompleted && !profile.onboardingCompleted) {
+            profile = cached;
+            updateProfile(cached);
+          }
+        }
+        await _cacheProfile(profile);
         return profile;
       }
     } catch (e) {
@@ -62,13 +77,18 @@ class SupabaseProfileRepository implements ProfileRepository {
     try {
       final response = await SupabaseService.instance.client
           .from(_tableName)
-          .update(profile.toDbMap())
-          .eq('id', profile.id)
+          .upsert(profile.toDbMap(), onConflict: 'id')
           .select()
           .single();
 
-      final updated = UserProfile.fromJson(response);
-      _cacheProfile(updated);
+      var updated = UserProfile.fromJson(response);
+      if (response['active_days'] == null) {
+        updated = updated.copyWith(
+          activeDays: profile.activeDays,
+          lastActiveAt: profile.lastActiveAt,
+        );
+      }
+      await _cacheProfile(updated);
       return updated;
     } catch (e) {
       debugPrint('SupabaseProfileRepository.updateProfile error: $e');

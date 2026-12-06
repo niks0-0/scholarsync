@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import '../services/supabase_service.dart';
-import '../../features/attendance/domain/services/attendance_ai_service.dart';
 
 /// Provider for global application dynamic settings and feature flags.
 class AppConfigProvider extends ChangeNotifier {
@@ -38,24 +37,8 @@ class AppConfigProvider extends ChangeNotifier {
         }
       }
 
-      // Check remote Gemini API Key if available
-      try {
-        final aiRes = await client
-            .from('app_settings')
-            .select('value')
-            .eq('key', 'gemini_api_key')
-            .maybeSingle();
-        if (aiRes != null && aiRes['value'] != null) {
-          final keyStr = aiRes['value'].toString().trim();
-          if (keyStr.isNotEmpty && !AttendanceAiService.instance.hasApiKey) {
-            AttendanceAiService.instance.setApiKey(keyStr);
-          }
-        }
-      } catch (e) {
-        debugPrint('AppConfigProvider: Error checking gemini_api_key: $e');
-      }
     } catch (e) {
-      debugPrint('AppConfigProvider: Error loading app settings (using default false): $e');
+      debugPrint('AppConfigProvider: Error loading app settings; using the local default: $e');
     } finally {
       _isLoading = false;
       notifyListeners();

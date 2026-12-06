@@ -77,7 +77,7 @@ class ChatMessage {
       reactions: parsedReactions,
       userReaction: json['user_reaction'] as String?,
       createdAt: json['created_at'] != null
-          ? DateTime.tryParse(json['created_at'] as String)
+          ? DateTime.tryParse(json['created_at'] as String)?.toLocal()
           : null,
     );
   }

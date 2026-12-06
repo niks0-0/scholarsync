@@ -58,15 +58,13 @@ class SupabaseService {
         FirebaseAuth.instance.idTokenChanges().listen((User? user) async {
       if (user != null) {
         try {
-          final token = await user.getIdToken(true);
-          debugPrint(
-            'Firebase ID Token refreshed & synced with Supabase (UID: ${user.uid}). Token prefix: ${token?.substring(0, 15)}...',
-          );
+          await user.getIdToken(true);
+          debugPrint('Firebase ID token refreshed for Supabase.');
         } catch (e) {
           debugPrint('Error refreshing Firebase ID Token on stream: $e');
         }
       } else {
-        debugPrint('Firebase user signed out — Supabase requests will execute as unauthenticated.');
+        debugPrint('Firebase user signed out; Supabase requests are unauthenticated.');
       }
     });
 

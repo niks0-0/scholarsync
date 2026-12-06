@@ -18,11 +18,11 @@ class SubjectAttendance {
   final DateTime? lastUpdated;
 
   double get percentage {
-    if (totalClasses == 0) return 100.0;
+    if (totalClasses <= 0) return 0.0;
     return (attendedClasses / totalClasses) * 100.0;
   }
 
-  bool get isSafe => percentage >= targetPercentage;
+  bool get isSafe => totalClasses > 0 && percentage >= targetPercentage;
 
   /// How many classes can be safely skipped while staying >= targetPercentage (e.g. 75%)
   int get safeBunksCount {

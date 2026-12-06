@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import '../../admin/domain/models/study_note.dart';
@@ -84,12 +84,12 @@ class ResourcesProvider extends ChangeNotifier {
   }
 
   Future<String?> uploadDocument({
-    required File file,
+    required Uint8List bytes,
     required String fileName,
     required String subjectId,
   }) async {
     final url = await _repository.uploadStudyDocument(
-      file: file,
+      bytes: bytes,
       fileName: fileName,
       subjectId: subjectId,
     );

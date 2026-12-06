@@ -14,7 +14,7 @@ class AttendanceSummary {
   final double requiredPercentage;
   final String statusMessage;
 
-  bool get isWarning => overallPercentage < requiredPercentage;
+  bool get isWarning => totalClasses > 0 && overallPercentage < requiredPercentage;
 
   factory AttendanceSummary.fromJson(Map<String, dynamic> json) {
     return AttendanceSummary(

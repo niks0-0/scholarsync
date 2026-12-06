@@ -72,11 +72,11 @@ class ProductionDashboardRepository implements DashboardRepository {
       final list = await attendanceRepository.getAttendanceList(firebaseUid);
       if (list.isEmpty) {
         return const AttendanceSummary(
-          overallPercentage: 100.0,
+          overallPercentage: 0.0,
           attendedClasses: 0,
           totalClasses: 0,
           requiredPercentage: 75.0,
-          statusMessage: 'Ready to track — 0 classes logged',
+          statusMessage: 'Not tracked — no classes logged yet',
         );
       }
 
@@ -87,24 +87,27 @@ class ProductionDashboardRepository implements DashboardRepository {
         total += item.totalClasses;
       }
 
-      final percentage = total == 0 ? 100.0 : (attended / total) * 100.0;
-      final isWarning = percentage < 75.0;
+      final percentage = total == 0 ? 0.0 : (attended / total) * 100.0;
+      final isWarning = total > 0 && percentage < 75.0;
 
       return AttendanceSummary(
         overallPercentage: double.parse(percentage.toStringAsFixed(1)),
         attendedClasses: attended,
         totalClasses: total,
         requiredPercentage: 75.0,
-        statusMessage: isWarning
-            ? 'Attendance alert: Below 75% target'
-            : 'Good standing: Above 75% threshold',
+        statusMessage: total == 0
+            ? 'Not tracked — no classes logged yet'
+            : isWarning
+                ? 'Attendance alert: Below 75% target'
+                : 'Good standing: Above 75% threshold',
       );
     } catch (e) {
       debugPrint('ProductionDashboardRepository.getAttendanceSummary error: $e');
       return const AttendanceSummary(
-        overallPercentage: 100.0,
+        overallPercentage: 0.0,
         attendedClasses: 0,
         totalClasses: 0,
+        statusMessage: 'Attendance data is unavailable',
       );
     }
   }

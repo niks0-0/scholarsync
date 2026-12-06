@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -148,7 +148,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       final picker = ImagePicker();
       final picked = await picker.pickImage(source: source, imageQuality: 85);
       if (picked != null) {
-        await _uploadAndSendFile(File(picked.path), picked.name);
+        await _uploadAndSendFile(await picked.readAsBytes(), picked.name);
       }
     } catch (e) {
       debugPrint('Error picking image: $e');
@@ -161,17 +161,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         type: FileType.custom,
         allowedExtensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt'],
       );
-      if (files.isNotEmpty && files.first.path != null) {
-        final path = files.first.path!;
-        final name = files.first.name;
-        await _uploadAndSendFile(File(path), name);
+      if (files.isNotEmpty) {
+        await _uploadAndSendFile(await files.first.xFile.readAsBytes(), files.first.name);
       }
     } catch (e) {
       debugPrint('Error picking document: $e');
     }
   }
 
-  Future<void> _uploadAndSendFile(File file, String fileName) async {
+  Future<void> _uploadAndSendFile(Uint8List bytes, String fileName) async {
     final user = context.read<AuthProvider>().currentUser;
     if (user == null) return;
 
@@ -181,7 +179,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
       final resourcesProvider = context.read<ResourcesProvider>();
       final signedUrl = await resourcesProvider.uploadDocument(
-        file: file,
+        bytes: bytes,
         fileName: fileName,
         subjectId: subjectId,
       );
@@ -1083,7 +1081,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           children: [
                             Text(
                               msg.createdAt != null
-                                  ? '${msg.createdAt!.hour.toString().padLeft(2, '0')}:${msg.createdAt!.minute.toString().padLeft(2, '0')}'
+                                  ? () {
+                                      final local = msg.createdAt!.toLocal();
+                                      return '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+                                    }()
                                   : '',
                               style: TextStyle(fontSize: 10, color: timeColor),
                             ),

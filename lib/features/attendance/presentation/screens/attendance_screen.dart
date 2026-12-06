@@ -92,8 +92,8 @@ class _AttendanceScreenState extends State<AttendanceScreen> {
     final user = context.watch<AuthProvider>().currentUser;
 
     final filteredSubjects = attendance.subjects.where((s) {
-      if (_filterIndex == 1) return s.isSafe;
-      if (_filterIndex == 2) return !s.isSafe;
+      if (_filterIndex == 1) return s.totalClasses > 0 && s.isSafe;
+      if (_filterIndex == 2) return s.totalClasses > 0 && !s.isSafe;
       return true;
     }).toList();
 

@@ -24,8 +24,13 @@ class SubjectAttendanceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final hasRecords = subject.totalClasses > 0;
     final isSafe = subject.isSafe;
-    final color = isSafe ? const Color(0xFF10B981) : const Color(0xFFEF4444);
+    final color = !hasRecords
+        ? (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary)
+        : isSafe
+            ? const Color(0xFF10B981)
+            : const Color(0xFFEF4444);
 
     final safeBunks = subject.safeBunksCount;
     final requiredClasses = subject.requiredClassesCount;
@@ -96,7 +101,7 @@ class SubjectAttendanceCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  '${subject.percentage.toStringAsFixed(1)}%',
+                  hasRecords ? '${subject.percentage.toStringAsFixed(1)}%' : 'Not tracked',
                   style: TextStyle(
                     color: color,
                     fontWeight: FontWeight.w800,
@@ -112,7 +117,7 @@ class SubjectAttendanceCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
-              value: (subject.percentage / 100.0).clamp(0.0, 1.0),
+              value: hasRecords ? (subject.percentage / 100.0).clamp(0.0, 1.0) : 0,
               minHeight: 6,
               backgroundColor: isDark
                   ? const Color(0xFF27272A)
@@ -128,7 +133,9 @@ class SubjectAttendanceCard extends StatelessWidget {
             children: [
               Flexible(
                 child: Text(
-                  '${subject.attendedClasses} of ${subject.totalClasses} attended',
+                  hasRecords
+                      ? '${subject.attendedClasses} of ${subject.totalClasses} attended'
+                      : 'No classes recorded yet',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -143,13 +150,19 @@ class SubjectAttendanceCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      isSafe ? Icons.check_circle_outline_rounded : Icons.warning_amber_rounded,
+                      !hasRecords
+                          ? Icons.info_outline_rounded
+                          : isSafe
+                              ? Icons.check_circle_outline_rounded
+                              : Icons.warning_amber_rounded,
                       size: 13,
                       color: color,
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      isSafe
+                      !hasRecords
+                          ? 'Attendance not tracked'
+                          : isSafe
                           ? (safeBunks > 0
                               ? 'Can miss $safeBunks class${safeBunks == 1 ? '' : 'es'}'
                               : 'On margin (75%)')

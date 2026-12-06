@@ -57,6 +57,28 @@ class PointsEngine {
     return defaultPoints[action] ?? 0;
   }
 
+  /// Only substantive questions in chatrooms earn community RP.
+  /// shortcut: text heuristics can misclassify natural phrasing, upgrade if users report false awards.
+  static bool isEligibleChatQuestion(String content) {
+    final text = content
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'\b(?:hi+|hello+|hey+)\b'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (text.length < 15 || text.split(' ').length < 3) return false;
+
+    final smallTalk = RegExp(
+      r"^(?:how are (?:you|u)(?: doing)?(?: today)?|how r u|what(?: is|'s) up|how(?: is|'s) it going)[?.! ]*$",
+    );
+    if (smallTalk.hasMatch(text)) return false;
+
+    return text.contains('?') ||
+        RegExp(
+          r'\b(what|why|how|when|where|which|who|whom|whose|can|could|would|should|is|are|do|does|did|kya|kaise|kyu|kyon|kab|kahan|kaha|kis|kaun|kitna|kitni|kitne)\b',
+        ).hasMatch(text);
+  }
+
   /// Calculates badge tier based on total points.
   static String calculateBadgeTier(int totalPoints) {
     if (totalPoints >= 5000) return 'legend';

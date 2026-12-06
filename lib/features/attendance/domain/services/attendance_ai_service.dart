@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/subject_attendance.dart';
 import 'smart_attendance_insights_engine.dart';
@@ -80,6 +80,20 @@ class AttendanceAiService {
   }) async {
     final cleanQ = question.trim();
     if (cleanQ.isEmpty) return 'Please ask an attendance or bunk question.';
+    if (!subjects.any((subject) => subject.totalClasses > 0)) {
+      return 'No attendance classes have been recorded yet, so I can’t give '
+          'reliable percentage or bunk advice. Mark attendance first, then ask again.';
+    }
+    final normalizedQuestion = cleanQ.toLowerCase();
+    for (final subject in subjects) {
+      if (subject.totalClasses <= 0 &&
+          ((subject.subjectCode.isNotEmpty &&
+                  normalizedQuestion.contains(subject.subjectCode.toLowerCase())) ||
+              normalizedQuestion.contains(subject.subjectName.toLowerCase()))) {
+        return 'No classes have been recorded for ${subject.subjectName} yet. '
+            'Mark attendance before asking for bunk or recovery advice.';
+      }
+    }
 
     // Try Generative AI if key is present and device is online
     if (_apiKey != null && _apiKey!.isNotEmpty) {
@@ -108,7 +122,7 @@ class AttendanceAiService {
     required double targetPct,
   }) async {
     try {
-      final summary = subjects.map((s) {
+      final summary = subjects.where((s) => s.totalClasses > 0).map((s) {
         final safeBunks = SmartAttendanceInsightsEngine.safeBunksAvailable(
           attended: s.attendedClasses,
           held: s.totalClasses,
@@ -145,29 +159,25 @@ INSTRUCTIONS:
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=$_apiKey',
       );
 
-      final client = HttpClient();
-      final request = await client.postUrl(uri);
-      request.headers.set('Content-Type', 'application/json; charset=utf-8');
-
-      final body = jsonEncode({
-        'contents': [
-          {
-            'parts': [
-              {'text': prompt}
-            ]
+      final response = await http.post(
+        uri,
+        headers: {'Content-Type': 'application/json; charset=utf-8'},
+        body: jsonEncode({
+          'contents': [
+            {
+              'parts': [
+                {'text': prompt}
+              ]
+            }
+          ],
+          'generationConfig': {
+            'temperature': 0.2,
+            'maxOutputTokens': 500,
           }
-        ],
-        'generationConfig': {
-          'temperature': 0.2,
-          'maxOutputTokens': 500,
-        }
-      });
-
-      request.write(body);
-      final response = await request.close();
+        }),
+      );
       if (response.statusCode == 200) {
-        final responseBody = await response.transform(utf8.decoder).join();
-        final json = jsonDecode(responseBody) as Map<String, dynamic>;
+        final json = jsonDecode(response.body) as Map<String, dynamic>;
         final candidates = json['candidates'] as List?;
         if (candidates != null && candidates.isNotEmpty) {
           final content = candidates.first['content'] as Map<String, dynamic>?;
@@ -192,6 +202,11 @@ INSTRUCTIONS:
     if (subjects.isEmpty) {
       return 'No subjects have been added to your attendance tracker yet. Add your courses first to calculate safe bunks and recovery targets.';
     }
+    final trackedSubjects = subjects.where((s) => s.totalClasses > 0).toList();
+    if (trackedSubjects.isEmpty) {
+      return 'No attendance classes have been recorded yet, so I can’t give '
+          'reliable percentage or bunk advice. Mark attendance first, then ask again.';
+    }
 
     final lowerQ = query.toLowerCase();
 
@@ -207,6 +222,10 @@ INSTRUCTIONS:
 
     // 2. Querying about a specific subject
     if (matchedSub != null) {
+      if (matchedSub.totalClasses <= 0) {
+        return 'No classes have been recorded for ${matchedSub.subjectName} yet. '
+            'Mark attendance before asking for bunk or recovery advice.';
+      }
       final safe = SmartAttendanceInsightsEngine.safeBunksAvailable(
         attended: matchedSub.attendedClasses,
         held: matchedSub.totalClasses,
@@ -249,7 +268,7 @@ INSTRUCTIONS:
     // 3. Overall Safe Bunk inquiry
     if (lowerQ.contains('how many') && (lowerQ.contains('bunk') || lowerQ.contains('miss') || lowerQ.contains('skip'))) {
       final safeList = <String>[];
-      for (final s in subjects) {
+      for (final s in trackedSubjects) {
         final b = SmartAttendanceInsightsEngine.safeBunksAvailable(
           attended: s.attendedClasses,
           held: s.totalClasses,
@@ -267,7 +286,7 @@ INSTRUCTIONS:
 
     // 4. "Can I take leave tomorrow / take a day off / leave?"
     if (lowerQ.contains('leave') || lowerQ.contains('day off') || lowerQ.contains('tomorrow') || lowerQ.contains('friday') || lowerQ.contains('monday')) {
-      final atRisk = subjects.where((s) {
+      final atRisk = trackedSubjects.where((s) {
         final safe = SmartAttendanceInsightsEngine.safeBunksAvailable(
           attended: s.attendedClasses,
           held: s.totalClasses,
@@ -286,8 +305,8 @@ INSTRUCTIONS:
 
     // 5. Recovery / Debarment inquiry
     if (lowerQ.contains('recover') || lowerQ.contains('shortage') || lowerQ.contains('debar') || lowerQ.contains('danger')) {
-      final dangerSubjects = subjects.where((s) {
-        final p = s.totalClasses > 0 ? (s.attendedClasses / s.totalClasses * 100) : 100.0;
+      final dangerSubjects = trackedSubjects.where((s) {
+        final p = (s.attendedClasses / s.totalClasses * 100);
         return p < targetPct;
       }).toList();
 
@@ -310,11 +329,11 @@ INSTRUCTIONS:
     // 6. Default comprehensive insight
     int totalHeld = 0;
     int totalAttended = 0;
-    for (final s in subjects) {
+    for (final s in trackedSubjects) {
       totalHeld += s.totalClasses;
       totalAttended += s.attendedClasses;
     }
-    final overall = totalHeld > 0 ? (totalAttended / totalHeld * 100).toStringAsFixed(1) : '100.0';
+    final overall = (totalAttended / totalHeld * 100).toStringAsFixed(1);
 
     return 'Your overall attendance is **$overall%** across $totalHeld lectures.\n• Target threshold: **${targetPct.toInt()}%**\n• Try asking specific questions like:\n  - *"Can I skip CS301 tomorrow?"*\n  - *"Which subject has the most safe bunks?"*\n  - *"How many classes to recover in my lowest subject?"*';
   }

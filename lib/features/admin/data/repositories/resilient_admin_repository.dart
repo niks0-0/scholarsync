@@ -227,8 +227,13 @@ class ResilientAdminRepository implements AdminRepository {
       primary.updateStudentProfile(profile);
 
   @override
-  Future<void> deleteStudentProfile(String userId) =>
-      primary.deleteStudentProfile(userId);
+  Future<void> deleteStudentProfile(String userId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('scholarsync_user_profile_$userId');
+    } catch (_) {}
+    return primary.deleteStudentProfile(userId);
+  }
 
   @override
   Future<List<StudyNote>> fetchNotes({String? status, String? query}) async {

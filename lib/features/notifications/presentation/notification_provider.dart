@@ -113,9 +113,11 @@ class NotificationProvider extends ChangeNotifier {
     }
   }
 
-  /// Listens to live database notifications, announcements, and foreground FCM for [userId].
+  /// Polls database notifications and announcements; listens to foreground FCM.
   Future<void> loadNotifications(String userId, {String? branch}) async {
-    if (_loadedUserId == userId && _notifSubscription != null) return;
+    if (_loadedUserId == userId && _pollTimer != null) return;
+    _pollTimer?.cancel();
+    _pollTimer = null;
     _loadedUserId = userId;
     _isLoading = true;
     notifyListeners();
@@ -127,30 +129,7 @@ class NotificationProvider extends ChangeNotifier {
       notifyListeners();
 
       await _notifSubscription?.cancel();
-      _notifSubscription = _repository.streamNotifications(userId).listen(
-        (liveList) {
-          for (final item in liveList) {
-            if (item.id.isNotEmpty && !knownIds.contains(item.id)) {
-              knownIds.add(item.id);
-              _liveAlertController.add(item);
-              NotificationService.instance.showSystemNotification(
-                id: item.id.hashCode & 0x7fffffff,
-                title: item.title,
-                body: item.body,
-                isAlert: item.isAlert,
-              );
-            }
-          }
-          _mergeWith24hRetention(liveList);
-          notifyListeners();
-        },
-        onError: (e) {
-          debugPrint('Notifications stream fallback to polling: $e');
-          _notifSubscription?.cancel();
-          _notifSubscription = null;
-          _startPolling(userId, knownIds);
-        },
-      );
+      _notifSubscription = null;
 
       await _fcmForegroundSub?.cancel();
       _fcmForegroundSub = NotificationService.instance.onForegroundMessage.listen((msg) {
@@ -178,64 +157,10 @@ class NotificationProvider extends ChangeNotifier {
         notifyListeners();
       });
 
-      // Listen for live campus announcements so students get real-time alerts
+      // Supabase Realtime needs a role claim absent from Firebase ID tokens.
       await _announcementSub?.cancel();
-      final knownAnnouncementIds = <String>{};
-      bool seededAnnouncements = false;
-      _announcementSub = SupabaseService.instance.client
-          .from('announcements')
-          .stream(primaryKey: ['id'])
-          .eq('is_deleted', false)
-          .order('created_at', ascending: false)
-          .listen(
-            (rows) {
-              if (!seededAnnouncements) {
-                for (final r in rows) {
-                  final id = r['id']?.toString();
-                  if (id != null) knownAnnouncementIds.add(id);
-                }
-                seededAnnouncements = true;
-                return;
-              }
-              for (final r in rows) {
-                final id = r['id']?.toString() ?? '';
-                if (id.isNotEmpty && !knownAnnouncementIds.contains(id)) {
-                  knownAnnouncementIds.add(id);
-                  final targetBranch = r['target_branch']?.toString();
-                  if (targetBranch != null &&
-                      targetBranch.isNotEmpty &&
-                      branch != null &&
-                      targetBranch != branch) {
-                    continue;
-                  }
-                  final isUrgent = (r['is_urgent'] as bool?) ?? false;
-                  final item = NotificationItem(
-                    id: 'ann_$id',
-                    title: r['title']?.toString() ?? 'Campus Announcement',
-                    body: r['content']?.toString() ?? '',
-                    category: 'Announcements',
-                    timestamp: DateTime.now(),
-                    isAlert: isUrgent,
-                  );
-                  _notifications.insert(0, item);
-                  _liveAlertController.add(item);
-                  NotificationService.instance.showSystemNotification(
-                    id: item.id.hashCode & 0x7fffffff,
-                    title: item.title,
-                    body: item.body,
-                    isAlert: isUrgent,
-                  );
-                  notifyListeners();
-                }
-              }
-            },
-            onError: (e) {
-              debugPrint('Announcements stream fallback to polling: $e');
-              _announcementSub?.cancel();
-              _announcementSub = null;
-              _startPolling(userId, knownIds);
-            },
-          );
+      _announcementSub = null;
+      await _startPolling(userId, knownIds, branch: branch);
     } catch (e) {
       debugPrint('Error loading notifications: $e');
       _isLoading = false;
@@ -372,6 +297,13 @@ class NotificationProvider extends ChangeNotifier {
   }
 
   void clearNotifications() {
+    _notifSubscription?.cancel();
+    _notifSubscription = null;
+    _announcementSub?.cancel();
+    _announcementSub = null;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _loadedUserId = null;
     _notifications.clear();
     notifyListeners();
   }
@@ -393,12 +325,27 @@ class NotificationProvider extends ChangeNotifier {
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
   }
 
-  void _startPolling(String userId, Set<String> knownIds) {
+  Future<void> _startPolling(String userId, Set<String> knownIds, {String? branch}) async {
     if (_pollTimer != null) return;
+    final knownAnnouncementIds = <String>{};
+    var seededAnnouncements = false;
+    try {
+      final rows = await SupabaseService.instance.client
+          .from('announcements')
+          .select('id')
+          .eq('is_deleted', false)
+          .order('created_at', ascending: false)
+          .limit(50);
+      knownAnnouncementIds.addAll(
+        rows.map((row) => row['id']?.toString() ?? '').where((id) => id.isNotEmpty),
+      );
+      seededAnnouncements = true;
+    } catch (_) {}
+
     _pollTimer = Timer.periodic(const Duration(seconds: 8), (_) async {
+      var changed = false;
       try {
         final latest = await _repository.fetchNotifications(userId);
-        bool changed = false;
         for (final item in latest) {
           if (item.id.isNotEmpty && !knownIds.contains(item.id)) {
             knownIds.add(item.id);
@@ -414,6 +361,55 @@ class NotificationProvider extends ChangeNotifier {
         }
         if (changed) {
           _mergeWith24hRetention(latest);
+          notifyListeners();
+        }
+      } catch (_) {}
+
+      try {
+        final rows = await SupabaseService.instance.client
+            .from('announcements')
+            .select('id, title, content, target_branch, is_urgent, created_at')
+            .eq('is_deleted', false)
+            .order('created_at', ascending: false)
+            .limit(50);
+        if (!seededAnnouncements) {
+          knownAnnouncementIds.addAll(
+            rows.map((row) => row['id']?.toString() ?? '').where((id) => id.isNotEmpty),
+          );
+          seededAnnouncements = true;
+        } else {
+          for (final row in rows) {
+            final id = row['id']?.toString() ?? '';
+            if (id.isEmpty || !knownAnnouncementIds.add(id)) continue;
+            final targetBranch = row['target_branch']?.toString();
+            if (targetBranch != null &&
+                targetBranch.isNotEmpty &&
+                branch != null &&
+                targetBranch != branch) {
+              continue;
+            }
+            final isUrgent = (row['is_urgent'] as bool?) ?? false;
+            final item = NotificationItem(
+              id: 'ann_$id',
+              title: row['title']?.toString() ?? 'Campus Announcement',
+              body: row['content']?.toString() ?? '',
+              category: 'Announcements',
+              timestamp: DateTime.tryParse(row['created_at']?.toString() ?? '') ?? DateTime.now(),
+              isAlert: isUrgent,
+            );
+            _notifications.insert(0, item);
+            _liveAlertController.add(item);
+            NotificationService.instance.showSystemNotification(
+              id: item.id.hashCode & 0x7fffffff,
+              title: item.title,
+              body: item.body,
+              isAlert: isUrgent,
+            );
+            changed = true;
+          }
+        }
+        if (changed) {
+          _mergeWith24hRetention(_notifications);
           notifyListeners();
         }
       } catch (_) {}

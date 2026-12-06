@@ -148,7 +148,6 @@ class NotificationService {
       } else {
         _currentFcmToken = await _messaging.getToken();
       }
-      debugPrint('FCM Registration Token: $_currentFcmToken');
       return _currentFcmToken;
     } catch (e) {
       debugPrint('Error fetching FCM token: $e');
@@ -174,7 +173,7 @@ class NotificationService {
         platform: platform,
         deviceName: 'Device (${defaultTargetPlatform.name})',
       );
-      debugPrint('FCM Token synced to Supabase user_devices for UID: $firebaseUid');
+      debugPrint('FCM device registration synced.');
     } catch (e) {
       debugPrint('Error syncing FCM token to Supabase: $e');
     }

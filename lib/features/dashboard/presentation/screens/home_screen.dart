@@ -297,7 +297,7 @@ class _HomeLeaderboardCard extends StatelessWidget {
                 Expanded(
                   child: _StandingMetric(
                     label: 'STREAK',
-                    value: '${myEntry?.streakDays ?? 0}d 🔥',
+                    value: '${(profile?.activeDays ?? 0) > 0 ? profile!.activeDays : (myEntry?.streakDays ?? 0)}d 🔥',
                     valueColor: AppColors.success,
                     isDark: isDark,
                   ),
@@ -432,16 +432,18 @@ class _FocusCardCarouselState extends State<_FocusCardCarousel> {
   }
 
   Color get _attendanceColor {
+    if (widget.attendance.totalClasses == 0) return AppColors.textSecondary;
     final raw = widget.attendance.overallPercentage;
-    final pct = (raw.isNaN || raw.isInfinite) ? 100.0 : raw;
+    final pct = (raw.isNaN || raw.isInfinite) ? 0.0 : raw;
     if (pct >= 75) return AppColors.success;
     if (pct >= 60) return AppColors.warning;
     return AppColors.error;
   }
 
   String get _attendanceStatus {
+    if (widget.attendance.totalClasses == 0) return 'Not tracked';
     final raw = widget.attendance.overallPercentage;
-    final pct = (raw.isNaN || raw.isInfinite) ? 100.0 : raw;
+    final pct = (raw.isNaN || raw.isInfinite) ? 0.0 : raw;
     if (pct >= 75) return 'On Track';
     if (pct >= 60) return 'Needs Attention';
     return 'Critical';
@@ -551,11 +553,26 @@ class _FocusCardCarouselState extends State<_FocusCardCarousel> {
   // ── Card 1: Attendance & Smart Insights ───────────────────────────────────
   Widget _buildAttendanceCard(BuildContext context, bool isDark) {
     final rawPct = widget.attendance.overallPercentage;
-    final pct = (rawPct.isNaN || rawPct.isInfinite) ? 100.0 : rawPct;
+    final pct = (rawPct.isNaN || rawPct.isInfinite) ? 0.0 : rawPct;
     final total = widget.attendance.totalClasses;
+    final hasRecords = total > 0;
     final attended = widget.attendance.totalAttended;
     final bunks = widget.attendance.subjects.fold<int>(0, (sum, s) => sum + s.safeBunksCount);
     final attColor = _attendanceColor;
+    final attendanceMessage = !hasRecords
+        ? '📘 Add attendance records to see progress'
+        : bunks > 0
+            ? '🎉 $bunks safe bunks remaining'
+            : widget.attendance.atRiskCount > 0
+                ? '⚠️ ${widget.attendance.atRiskCount} subject(s) below target'
+                : '🎯 Attendance right on target';
+    final attendanceMessageColor = !hasRecords
+        ? (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary)
+        : bunks > 0
+            ? AppColors.success
+            : widget.attendance.atRiskCount > 0
+                ? AppColors.error
+                : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary);
 
     return Material(
       color: Colors.transparent,
@@ -612,7 +629,7 @@ class _FocusCardCarouselState extends State<_FocusCardCarousel> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '${pct.toStringAsFixed(0)}%',
+                          hasRecords ? '${pct.toStringAsFixed(0)}%' : '—',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
@@ -697,7 +714,9 @@ class _FocusCardCarouselState extends State<_FocusCardCarousel> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      '$attended of $total classes attended',
+                      hasRecords
+                          ? '$attended of $total classes attended'
+                          : 'No classes logged yet',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -706,21 +725,11 @@ class _FocusCardCarouselState extends State<_FocusCardCarousel> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      bunks > 0
-                          ? '🎉 $bunks safe bunks remaining'
-                          : (widget.attendance.atRiskCount > 0
-                              ? '⚠️ ${widget.attendance.atRiskCount} subject(s) below target'
-                              : '🎯 Attendance right on target'),
+                      attendanceMessage,
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w500,
-                        color: bunks > 0
-                            ? AppColors.success
-                            : (widget.attendance.atRiskCount > 0
-                                ? AppColors.error
-                                : (isDark
-                                    ? AppColors.darkTextSecondary
-                                    : AppColors.textSecondary)),
+                        color: attendanceMessageColor,
                       ),
                     ),
                     const SizedBox(height: 6),
@@ -968,7 +977,7 @@ class _FocusCardCarouselState extends State<_FocusCardCarousel> {
                                 size: 14, color: AppColors.error),
                             const SizedBox(width: 2),
                             Text(
-                              '${myRank?.streakDays ?? 1}d Streak',
+                              '${(context.watch<ProfileProvider>().profile?.activeDays ?? 0) > 0 ? context.watch<ProfileProvider>().profile!.activeDays : (myRank?.streakDays ?? 1)}d Streak',
                               style: const TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w800,
@@ -1310,16 +1319,18 @@ class _BentoGrid extends StatelessWidget {
   final VoidCallback onOpenInsights;
 
   Color get _statusColor {
+    if (attendance.totalClasses == 0) return AppColors.textSecondary;
     final raw = attendance.overallPercentage;
-    final pct = (raw.isNaN || raw.isInfinite) ? 100.0 : raw;
+    final pct = (raw.isNaN || raw.isInfinite) ? 0.0 : raw;
     if (pct >= 75) return AppColors.success;
     if (pct >= 60) return AppColors.warning;
     return AppColors.error;
   }
 
   String get _statusLabel {
+    if (attendance.totalClasses == 0) return 'NOT TRACKED';
     final raw = attendance.overallPercentage;
-    final pct = (raw.isNaN || raw.isInfinite) ? 100.0 : raw;
+    final pct = (raw.isNaN || raw.isInfinite) ? 0.0 : raw;
     if (pct >= 75) return 'SAFE';
     if (pct >= 60) return 'WARNING';
     return 'DANGER';
@@ -1330,7 +1341,7 @@ class _BentoGrid extends StatelessWidget {
     return Column(
       children: [
         // Dynamic Smart Attendance Warning / Safe Banner
-        if (attendance.atRiskCount > 0) ...[
+        if (attendance.totalClasses > 0 && attendance.atRiskCount > 0) ...[
           InkWell(
             onTap: onOpenInsights,
             borderRadius: BorderRadius.circular(16),
@@ -1452,7 +1463,9 @@ class _BentoGrid extends StatelessWidget {
                     // Arc gauge
                     Center(
                       child: _AttendanceArc(
-                        percentage: attendance.overallPercentage,
+                        percentage: attendance.totalClasses > 0
+                            ? attendance.overallPercentage
+                            : null,
                         color: _statusColor,
                         size: 80,
                       ),
@@ -1837,6 +1850,7 @@ class _BentoGrid extends StatelessWidget {
   }
 
   String _totalSafeBunks(AttendanceProvider p) {
+    if (p.totalClasses == 0) return '—';
     final total = p.subjects.fold<int>(0, (s, sub) => s + sub.safeBunksCount);
     return '$total';
   }
@@ -1928,14 +1942,15 @@ class _AttendanceArc extends StatelessWidget {
     required this.color,
     required this.size,
   });
-  final double percentage;
+  final double? percentage;
   final Color color;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final safePercentage = (percentage.isNaN || percentage.isInfinite) ? 100.0 : percentage;
+    final value = percentage;
+    final safePercentage = value == null || !value.isFinite ? 0.0 : value;
     return SizedBox(
       width: size,
       height: size * 0.6,
@@ -1948,7 +1963,7 @@ class _AttendanceArc extends StatelessWidget {
         child: Align(
           alignment: Alignment.bottomCenter,
           child: Text(
-            '${safePercentage.toStringAsFixed(1)}%',
+            percentage == null ? '—' : '${safePercentage.toStringAsFixed(1)}%',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w900,
