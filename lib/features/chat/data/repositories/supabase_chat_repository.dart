@@ -41,14 +41,11 @@ class SupabaseChatRepository implements ChatRepository {
 
   SupabaseClient get _client => SupabaseService.instance.client;
 
-  static final Map<String, ({String name, String? avatar})> _senderCache = {};
+  static final Map<String, ({String name, String? avatar, String role})> _senderCache = {};
 
   Future<List<ChatMessage>> _enrichMessagesWithSenders(List<ChatMessage> messages) async {
     final missingIds = messages
-        .where((m) =>
-            m.senderId.isNotEmpty &&
-            (m.senderName == null || m.senderName!.isEmpty) &&
-            !_senderCache.containsKey(m.senderId))
+        .where((m) => m.senderId.isNotEmpty && !_senderCache.containsKey(m.senderId))
         .map((m) => m.senderId)
         .toSet()
         .toList();
@@ -57,14 +54,18 @@ class SupabaseChatRepository implements ChatRepository {
       try {
         final rows = await _client
             .from('profiles')
-            .select('id, full_name, avatar_url')
+            .select('id, full_name, avatar_url, role')
             .inFilter('id', missingIds);
         for (final row in rows as List<dynamic>) {
           final m = row as Map<String, dynamic>;
           final id = m['id']?.toString() ?? '';
           final name = m['full_name']?.toString().trim() ?? '';
-          if (id.isNotEmpty && name.isNotEmpty) {
-            _senderCache[id] = (name: name, avatar: m['avatar_url']?.toString());
+          if (id.isNotEmpty) {
+            _senderCache[id] = (
+              name: name.isEmpty ? 'Student' : name,
+              avatar: m['avatar_url']?.toString(),
+              role: m['role']?.toString() ?? 'student',
+            );
           }
         }
       } catch (e) {
@@ -73,12 +74,12 @@ class SupabaseChatRepository implements ChatRepository {
     }
 
     return messages.map((m) {
-      if (m.senderName != null && m.senderName!.isNotEmpty) return m;
       final cached = _senderCache[m.senderId];
-      if (cached == null) return m;
+      if (cached == null || (m.senderName?.isNotEmpty == true && m.senderRole != null)) return m;
       return m.copyWith(
-        senderName: cached.name,
+        senderName: m.senderName?.isNotEmpty == true ? m.senderName : cached.name,
         senderAvatar: m.senderAvatar ?? cached.avatar,
+        senderRole: m.senderRole ?? cached.role,
       );
     }).toList();
   }
@@ -86,11 +87,23 @@ class SupabaseChatRepository implements ChatRepository {
   @override
   Future<List<ChatRoom>> fetchRooms({String? category, String? collegeId}) async {
     try {
-      final response = await _client
-          .from('chat_rooms')
-          .select()
-          .eq('is_deleted', false)
-          .order('created_at', ascending: false);
+      List<dynamic> response;
+      try {
+        response = await _client
+            .from('chat_rooms')
+            .select('*, chat_messages(id, sender_id, content, created_at)')
+            .eq('is_deleted', false)
+            .order('created_at', ascending: false)
+            .order('created_at', ascending: false, referencedTable: 'chat_messages')
+            .limit(1, referencedTable: 'chat_messages');
+      } catch (e) {
+        debugPrint('Chat room preview lookup warning: $e');
+        response = await _client
+            .from('chat_rooms')
+            .select()
+            .eq('is_deleted', false)
+            .order('created_at', ascending: false);
+      }
       var rooms = response.map((data) => ChatRoom.fromJson(data)).toList();
       if (category != null && category.isNotEmpty && category != 'all') {
         rooms = rooms.where((r) => r.category == category || r.type == category).toList();
@@ -98,6 +111,8 @@ class SupabaseChatRepository implements ChatRepository {
       if (collegeId != null && collegeId.isNotEmpty) {
         rooms = rooms.where((r) => r.collegeId == null || r.collegeId == collegeId).toList();
       }
+      rooms.sort((a, b) => (b.latestMessageAt ?? b.createdAt ?? DateTime(0))
+          .compareTo(a.latestMessageAt ?? a.createdAt ?? DateTime(0)));
       return rooms;
     } catch (e) {
       debugPrint('Error fetching chat rooms from Supabase: $e');
@@ -157,14 +172,15 @@ class SupabaseChatRepository implements ChatRepository {
           .select()
           .eq('room_id', roomId)
           .neq('status', 'purged')
-          .order('created_at', ascending: true)
+          .order('created_at', ascending: false)
           .limit(limit);
 
-      if (response is List) {
-        final list = response.map((data) => ChatMessage.fromJson(data as Map<String, dynamic>)).toList();
-        return _enrichMessagesWithSenders(list);
-      }
-      return [];
+      final list = response
+          .map((data) => ChatMessage.fromJson(data))
+          .toList()
+          .reversed
+          .toList();
+      return _enrichMessagesWithSenders(list);
     } catch (e) {
       debugPrint('Error fetching room messages: $e');
       return [];

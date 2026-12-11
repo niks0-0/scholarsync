@@ -56,6 +56,10 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final notifProvider = context.watch<NotificationProvider>();
 
+    final authUser = context.watch<AuthProvider>().currentUser;
+    final cleanEmail = (authUser?.email ?? '').trim().toLowerCase();
+    final isAdmin = cleanEmail.startsWith('admin@') || cleanEmail.contains('admin');
+
     return Scaffold(
       backgroundColor: colorScheme.surface,
       appBar: AppBar(
@@ -66,7 +70,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
             if (context.canPop()) {
               context.pop();
             } else {
-              context.go('/home');
+              context.go(isAdmin ? '/admin' : '/home');
             }
           },
         ),
@@ -77,10 +81,10 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
             icon: const Icon(Icons.done_all_rounded),
             tooltip: 'Mark All Read',
             onPressed: () {
-              final user = context.read<AuthProvider>().currentUser;
-              if (user != null) {
-                notifProvider.markAllRead(user.uid);
-              }
+              notifProvider.markAllRead(
+                authUser?.uid ?? '__admin__',
+                isAdmin: isAdmin,
+              );
             },
           ),
         ],
@@ -162,23 +166,39 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
                         final isAlert = item.isAlert;
                         final accent = isAlert ? AppColors.error : AppColors.primary;
                         final badgeLabel = isAlert ? 'ALERT' : 'INFO';
+                        final localTs = item.timestamp.toLocal();
                         final timeStr =
-                            '${item.timestamp.hour.toString().padLeft(2, '0')}:${item.timestamp.minute.toString().padLeft(2, '0')}';
+                            '${localTs.hour.toString().padLeft(2, '0')}:${localTs.minute.toString().padLeft(2, '0')}';
 
-                        return Container(
-                          padding: const EdgeInsets.all(AppDimensions.spacingMd),
-                          decoration: BoxDecoration(
-                            color: isAlert
-                                ? AppColors.error.withValues(alpha: 0.08)
-                                : colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                            borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
-                            border: Border.all(
-                              color: isAlert
-                                  ? AppColors.error.withValues(alpha: 0.45)
-                                  : AppColors.primary.withValues(alpha: 0.25),
-                              width: isAlert ? 1.4 : 1,
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
+                          onTap: () {
+                            if (!item.isRead) {
+                              notifProvider.markNotificationRead(
+                                item.id,
+                                userId: authUser?.uid,
+                                isAdmin: isAdmin,
+                              );
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(AppDimensions.spacingMd),
+                            decoration: BoxDecoration(
+                              color: item.isRead
+                                  ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.2)
+                                  : (isAlert
+                                      ? AppColors.error.withValues(alpha: 0.08)
+                                      : colorScheme.surfaceContainerHighest.withValues(alpha: 0.45)),
+                              borderRadius: BorderRadius.circular(AppDimensions.radiusLg),
+                              border: Border.all(
+                                color: item.isRead
+                                    ? colorScheme.outlineVariant.withValues(alpha: 0.4)
+                                    : (isAlert
+                                        ? AppColors.error.withValues(alpha: 0.45)
+                                        : AppColors.primary.withValues(alpha: 0.3)),
+                                width: (!item.isRead && isAlert) ? 1.4 : 1,
+                              ),
                             ),
-                          ),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -251,6 +271,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
                               ),
                             ],
                           ),
+                        ),
                         );
                       },
                     );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../../core/constants/app_dimensions.dart';
+import '../../../../core/services/notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../admin/domain/models/academic_calendar_event.dart';
 
@@ -7,9 +8,11 @@ class EventDetailModal extends StatelessWidget {
   const EventDetailModal({
     super.key,
     required this.event,
+    this.onDelete,
   });
 
   final AcademicCalendarEvent event;
+  final VoidCallback? onDelete;
 
   static const List<String> _monthNames = [
     'January', 'February', 'March', 'April', 'May', 'June',
@@ -23,6 +26,11 @@ class EventDetailModal extends StatelessWidget {
 
     final start = event.startDate;
     final end = event.endDate;
+    final effectiveEnd = end ??
+        ((start.hour == 0 && start.minute == 0)
+            ? DateTime(start.year, start.month, start.day, 23, 59, 59)
+            : start);
+    final isCompleted = DateTime.now().isAfter(effectiveEnd);
     final dateStr = end == null || (start.year == end.year && start.month == end.month && start.day == end.day)
         ? '${_monthNames[start.month - 1]} ${start.day}, ${start.year}'
         : '${_monthNames[start.month - 1]} ${start.day} – ${_monthNames[end.month - 1]} ${end.day}, ${end.year}';
@@ -50,25 +58,46 @@ class EventDetailModal extends StatelessWidget {
           ),
           const SizedBox(height: 18),
 
-          // Header: Category Pill & Close Icon
+          // Header: Category Pill, Status & Close Icon
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  event.eventType.toUpperCase(),
-                  style: const TextStyle(
-                    color: AppColors.primary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.5,
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      event.eventType.toUpperCase(),
+                      style: const TextStyle(
+                        color: AppColors.primary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: (isCompleted ? AppColors.success : AppColors.info).withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      isCompleted ? 'COMPLETED' : 'UPCOMING',
+                      style: TextStyle(
+                        color: isCompleted ? AppColors.success : AppColors.info,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               IconButton(
                 onPressed: () => Navigator.of(context).pop(),
@@ -160,22 +189,62 @@ class EventDetailModal extends StatelessWidget {
             const SizedBox(height: 20),
           ],
 
-          // Action Button
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: () {
-                Navigator.of(context).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Reminder set for this academic event!'),
-                    behavior: SnackBarBehavior.floating,
+          // Action Buttons
+          Row(
+            children: [
+              if (onDelete != null) ...[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      onDelete!();
+                    },
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.error,
+                      side: const BorderSide(color: AppColors.error),
+                    ),
+                    icon: const Icon(Icons.delete_outline_rounded),
+                    label: const Text('Delete'),
                   ),
-                );
-              },
-              icon: const Icon(Icons.notifications_active_outlined),
-              label: const Text('Set Reminder Alert'),
-            ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                flex: 2,
+                child: ElevatedButton.icon(
+                  onPressed: isCompleted
+                      ? null
+                      : () async {
+                          final base = (start.hour == 0 && start.minute == 0)
+                              ? DateTime(start.year, start.month, start.day, 9, 0)
+                              : start;
+                          final candidate = base.subtract(const Duration(minutes: 15));
+                          final now = DateTime.now();
+                          final scheduledAt = candidate.isAfter(now)
+                              ? candidate
+                              : (base.isAfter(now) ? base : now.add(const Duration(seconds: 5)));
+                          await NotificationService.instance.scheduleAlert(
+                            id: ('cal_${event.id}').hashCode & 0x7fffffff,
+                            title: 'Reminder: ${event.title}',
+                            body: event.description ?? 'Scheduled for $dateStr',
+                            scheduledAt: scheduledAt,
+                            payload: '/calendar',
+                          );
+                          if (context.mounted) {
+                            Navigator.of(context).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Reminder scheduled for this event!'),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.notifications_active_outlined),
+                  label: Text(isCompleted ? 'Completed' : 'Set Reminder Alert'),
+                ),
+              ),
+            ],
           ),
         ],
       ),

@@ -5,6 +5,7 @@ class ChatMessage {
     required this.senderId,
     this.senderName,
     this.senderAvatar,
+    this.senderRole,
     required this.content,
     this.clientMessageId,
     this.messageType = 'text',
@@ -27,6 +28,7 @@ class ChatMessage {
   final String senderId;
   final String? senderName;
   final String? senderAvatar;
+  final String? senderRole;
   final String content;
   final String? clientMessageId;
   final String messageType; // 'text', 'image', 'file', 'system'
@@ -60,6 +62,7 @@ class ChatMessage {
       senderId: json['sender_id'] as String? ?? '',
       senderName: json['sender_name'] as String?,
       senderAvatar: json['sender_avatar'] as String?,
+      senderRole: json['sender_role'] as String?,
       content: (json['is_deleted'] == true)
           ? '🚫 This message was deleted by a moderator.'
           : (json['content'] as String? ?? ''),
@@ -105,6 +108,7 @@ class ChatMessage {
     String? senderId,
     String? senderName,
     String? senderAvatar,
+    String? senderRole,
     String? content,
     String? clientMessageId,
     String? messageType,
@@ -127,6 +131,7 @@ class ChatMessage {
       senderId: senderId ?? this.senderId,
       senderName: senderName ?? this.senderName,
       senderAvatar: senderAvatar ?? this.senderAvatar,
+      senderRole: senderRole ?? this.senderRole,
       content: content ?? this.content,
       clientMessageId: clientMessageId ?? this.clientMessageId,
       messageType: messageType ?? this.messageType,

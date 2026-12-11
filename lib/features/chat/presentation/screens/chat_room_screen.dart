@@ -1,7 +1,7 @@
-import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -12,6 +12,8 @@ import '../../../admin/domain/models/chat_room.dart';
 import '../../../admin/domain/models/chat_message.dart';
 import '../../../auth/auth_provider.dart';
 import '../../../profile/presentation/profile_provider.dart';
+import '../../../leaderboard/data/repositories/leaderboard_repository.dart';
+import '../../../leaderboard/domain/models/leaderboard_models.dart';
 import 'package:scholarsync/core/widgets/in_app_image_viewer.dart';
 import '../../../../core/utils/url_launcher_helper.dart';
 import 'package:scholarsync/features/resources/presentation/resources_provider.dart';
@@ -184,6 +186,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         subjectId: subjectId,
       );
 
+      if (!mounted) return;
       if (signedUrl != null) {
         final clientMsgId = UuidHelper.generateV4();
         await context.read<ChatProvider>().sendMessage(
@@ -284,7 +287,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     final userProfile = profileProvider.profile;
     final authUser = context.read<AuthProvider>().currentUser;
     final currentUserId = userProfile?.id ?? authUser?.uid ?? Supabase.instance.client.auth.currentUser?.id ?? 'anonymous';
-    final currentUserName = userProfile?.fullName ?? authUser?.displayName ?? 'Student';
 
     setState(() {
       _isSending = true;
@@ -969,6 +971,84 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
+  Future<void> _showSenderDetails(ChatMessage message) async {
+    Map<String, dynamic>? profile;
+    LeaderboardEntry? rank;
+    String? collegeName;
+    try {
+      final row = await Supabase.instance.client
+          .from('profiles')
+          .select('full_name, role, college_id, branch, semester')
+          .eq('id', message.senderId)
+          .maybeSingle();
+      if (row != null) profile = Map<String, dynamic>.from(row);
+      rank = await SupabaseLeaderboardRepository().getUserRank(
+        uid: message.senderId,
+        type: LeaderboardType.academic,
+      );
+      final collegeId = profile?['college_id']?.toString();
+      if (collegeId != null && collegeId.isNotEmpty) {
+        try {
+          final college = await Supabase.instance.client
+              .from('colleges')
+              .select('name')
+              .eq('id', collegeId)
+              .maybeSingle();
+          collegeName = college?['name']?.toString();
+        } catch (_) {}
+      }
+    } catch (_) {}
+
+    if (!mounted) return;
+    final name = profile?['full_name']?.toString() ?? message.senderName ?? 'Student';
+    final role = profile?['role']?.toString() ?? message.senderRole ?? 'student';
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: Theme.of(context).textTheme.titleLarge),
+              Text(role.replaceAll('_', ' ').toUpperCase(), style: Theme.of(context).textTheme.labelMedium),
+              const Divider(height: 24),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.leaderboard_outlined),
+                title: Text(rank == null ? 'Not ranked yet' : 'Global rank #${rank.rank}'),
+                subtitle: Text('${rank?.score ?? 0} RP • All-time academic score'),
+              ),
+              if (collegeName != null || profile?['branch'] != null || profile?['semester'] != null)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.school_outlined),
+                  title: Text(collegeName ?? 'College'),
+                  subtitle: Text([
+                    if (profile?['branch'] != null) profile!['branch'].toString(),
+                    if (profile?['semester'] != null) 'Semester ${profile!['semester']}',
+                  ].join(' • ')),
+                ),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    context.go('/leaderboard');
+                  },
+                  icon: const Icon(Icons.compare_arrows_rounded),
+                  label: const Text('Compare on leaderboard'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildMessageBubble(ChatMessage msg, {required bool isMe, required bool isDeleted}) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -1035,12 +1115,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       children: [
                         // WhatsApp-style sender name for group chats
                         if (!isMe && !isDeleted) ...[
-                          Text(
-                            msg.senderName ?? 'Student',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                              color: Color(0xFF25D366),
+                          InkWell(
+                            onTap: () => _showSenderDetails(msg),
+                            child: Text(
+                              '${msg.senderName ?? 'Student'}  ·  ${msg.senderRole ?? 'student'}  ⓘ',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                                color: Color(0xFF25D366),
+                              ),
                             ),
                           ),
                           const SizedBox(height: 3),

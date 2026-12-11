@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../../core/constants/app_dimensions.dart';
+import '../../../../core/services/notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../admin/domain/models/academic_calendar_event.dart';
 import '../../../auth/auth_provider.dart';
@@ -99,11 +100,29 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   void _showEventDetail(AcademicCalendarEvent event) {
+    final isPersonal = event.id.startsWith('personal_');
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => EventDetailModal(event: event),
+      builder: (_) => EventDetailModal(
+        event: event,
+        onDelete: isPersonal
+            ? () async {
+                await NotificationService.instance.cancelAlert(('cal_${event.id}').hashCode & 0x7fffffff);
+                if (!mounted) return;
+                await context.read<CalendarProvider>().deleteEvent(event.id);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Personal event deleted.'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                }
+              }
+            : null,
+      ),
     );
   }
 

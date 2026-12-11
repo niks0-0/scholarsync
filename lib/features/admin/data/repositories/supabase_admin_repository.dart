@@ -486,7 +486,7 @@ class SupabaseAdminRepository implements AdminRepository {
       await client.from('profiles').delete().eq('id', userId);
       return;
     } catch (e) {
-      debugPrint('Hard delete fallback to soft delete for $userId: $e');
+      debugPrint('Hard delete failed; trying soft delete: $e');
     }
 
     // Soft-delete fallback; rethrow if this also fails so UI never fakes success
@@ -628,22 +628,35 @@ class SupabaseAdminRepository implements AdminRepository {
 
   @override
   Future<List<ModerationReport>> fetchModerationReports({String? status, String? entityType}) async {
+    final client = SupabaseService.instance.client;
     try {
-      final client = SupabaseService.instance.client;
-      var req = client.from('moderation_reports').select('*, reporter:profiles!reporter_id(full_name), reported_user:profiles!reported_user_id(full_name)');
-
+      var req = client
+          .from('moderation_reports')
+          .select('*, reporter:profiles!reporter_id(full_name), reported_user:profiles!reported_user_id(full_name)');
       if (status != null && status.isNotEmpty) {
         req = req.eq('status', status);
       }
       if (entityType != null && entityType.isNotEmpty) {
         req = req.eq('entity_type', entityType);
       }
-
       final List<dynamic> res = await req.order('created_at', ascending: false);
       return res.map((json) => ModerationReport.fromJson(json as Map<String, dynamic>)).toList();
-    } catch (e) {
-      debugPrint('Error fetching moderation reports: $e');
-      return [];
+    } catch (_) {
+      // Fallback without FK join if foreign key names differ in schema.
+      try {
+        var req = client.from('moderation_reports').select();
+        if (status != null && status.isNotEmpty) {
+          req = req.eq('status', status);
+        }
+        if (entityType != null && entityType.isNotEmpty) {
+          req = req.eq('entity_type', entityType);
+        }
+        final List<dynamic> res = await req.order('created_at', ascending: false);
+        return res.map((json) => ModerationReport.fromJson(json as Map<String, dynamic>)).toList();
+      } catch (e) {
+        debugPrint('Error fetching moderation reports: $e');
+        return [];
+      }
     }
   }
 

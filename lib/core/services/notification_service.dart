@@ -13,9 +13,9 @@ import '../../features/timetable/domain/models/timetable_entry.dart';
 
 /// Top-level background message handler for FCM.
 @pragma('vm:entry-point')
-Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage _) async {
   await Firebase.initializeApp();
-  debugPrint('FCM Background Message Received: ${message.messageId}');
+  if (kDebugMode) debugPrint('FCM background message received.');
 }
 
 /// Core NotificationService managing Firebase Cloud Messaging (FCM)
@@ -89,7 +89,6 @@ class NotificationService {
     // 4. Listen for token refresh
     _tokenRefreshSubscription = _messaging.onTokenRefresh.listen((newToken) async {
       _currentFcmToken = newToken;
-      debugPrint('FCM Token Refreshed: $newToken');
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
         await syncTokenToSupabase(user.uid);
@@ -98,20 +97,20 @@ class NotificationService {
 
     // 5. Handle foreground messages
     _foregroundSubscription = FirebaseMessaging.onMessage.listen((message) {
-      debugPrint('FCM Foreground Message: ${message.notification?.title} - ${message.notification?.body}');
+      if (kDebugMode) debugPrint('FCM foreground message received.');
       _foregroundMessageController.add(message);
     });
 
     // 6. Handle notification tap (app in background)
     _openedAppSubscription = FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      debugPrint('FCM Notification Tapped (Background App): ${message.data}');
+      if (kDebugMode) debugPrint('FCM notification opened from background.');
       _foregroundMessageController.add(message);
     });
 
     // 7. Handle initial message (app launched from terminated state)
     final initialMessage = await _messaging.getInitialMessage();
     if (initialMessage != null) {
-      debugPrint('FCM Initial Message (Terminated App): ${initialMessage.data}');
+      if (kDebugMode) debugPrint('FCM notification opened from terminated state.');
       _foregroundMessageController.add(initialMessage);
     }
 
@@ -149,8 +148,8 @@ class NotificationService {
         _currentFcmToken = await _messaging.getToken();
       }
       return _currentFcmToken;
-    } catch (e) {
-      debugPrint('Error fetching FCM token: $e');
+    } catch (_) {
+      if (kDebugMode) debugPrint('Unable to fetch FCM token.');
       return null;
     }
   }
@@ -174,8 +173,8 @@ class NotificationService {
         deviceName: 'Device (${defaultTargetPlatform.name})',
       );
       debugPrint('FCM device registration synced.');
-    } catch (e) {
-      debugPrint('Error syncing FCM token to Supabase: $e');
+    } catch (_) {
+      if (kDebugMode) debugPrint('Unable to sync FCM device registration.');
     }
   }
 
@@ -188,8 +187,8 @@ class NotificationService {
         fcmToken: _currentFcmToken!,
       );
       debugPrint('Current device FCM Token removed from Supabase on sign out.');
-    } catch (e) {
-      debugPrint('Error unregistering current device FCM token: $e');
+    } catch (_) {
+      if (kDebugMode) debugPrint('Unable to unregister this device.');
     }
   }
 
@@ -292,6 +291,15 @@ class NotificationService {
       );
     } catch (e) {
       debugPrint('scheduleAlert warning: $e');
+    }
+  }
+
+  Future<void> cancelAlert(int id) async {
+    _webTimers.remove(id)?.cancel();
+    if (!kIsWeb) {
+      try {
+        await _localNotifications.cancel(id: id);
+      } catch (_) {}
     }
   }
 

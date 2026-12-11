@@ -6,6 +6,7 @@ import '../../../../core/services/notification_service.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../auth/auth_provider.dart';
 import '../../../calendar/presentation/calendar_provider.dart';
+import '../../../chat/presentation/chat_provider.dart';
 import '../../../notifications/presentation/notification_provider.dart';
 import '../../../profile/presentation/profile_provider.dart';
 import '../../../timetable/presentation/timetable_provider.dart';
@@ -26,6 +27,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   StreamSubscription<NotificationItem>? _notifAlertSub;
   StreamSubscription<dynamic>? _calendarAlertSub;
+  ChatProvider? _chatProvider;
 
   @override
   void initState() {
@@ -36,8 +38,11 @@ class _AppShellState extends State<AppShell> {
       final profile = context.read<ProfileProvider>().profile;
       final notifProvider = context.read<NotificationProvider>();
       final calendarProvider = context.read<CalendarProvider>();
+      final chatProvider = context.read<ChatProvider>();
+      _chatProvider = chatProvider;
 
       if (user != null) {
+        chatProvider.loadRooms(userId: user.uid, collegeId: profile?.collegeId);
         notifProvider.loadNotifications(user.uid, branch: profile?.branch);
         final timetableProvider = context.read<TimetableProvider>();
         timetableProvider.loadWeeklySchedule(user.uid).then((_) {
@@ -128,6 +133,7 @@ class _AppShellState extends State<AppShell> {
   void dispose() {
     _notifAlertSub?.cancel();
     _calendarAlertSub?.cancel();
+    _chatProvider?.stopRoomInboxPolling();
     super.dispose();
   }
 
@@ -192,6 +198,7 @@ class _DockedBottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasUnreadChat = context.select<ChatProvider, bool>((p) => p.hasUnreadRooms);
 
     return Container(
       decoration: BoxDecoration(
@@ -227,6 +234,7 @@ class _DockedBottomBar extends StatelessWidget {
                 item: item,
                 isSelected: isSelected,
                 isDark: isDark,
+                showDot: item.label == 'Community' && hasUnreadChat,
                 onTap: () => onTap(i),
               );
             }),
@@ -242,12 +250,14 @@ class _DockButton extends StatelessWidget {
     required this.item,
     required this.isSelected,
     required this.isDark,
+    required this.showDot,
     required this.onTap,
   });
 
   final _DockItem item;
   final bool isSelected;
   final bool isDark;
+  final bool showDot;
   final VoidCallback onTap;
 
   @override
@@ -282,13 +292,32 @@ class _DockButton extends StatelessWidget {
               child: Center(
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 180),
-                  child: Icon(
-                    isSelected ? item.icon : item.outlinedIcon,
+                  child: Stack(
                     key: ValueKey(isSelected),
-                    size: isSelected ? 22 : 20,
-                    color: isSelected
-                        ? AppColors.primary
-                        : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(
+                        isSelected ? item.icon : item.outlinedIcon,
+                        size: isSelected ? 22 : 20,
+                        color: isSelected
+                            ? AppColors.primary
+                            : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                      ),
+                      if (showDot)
+                        Positioned(
+                          top: -1,
+                          right: -3,
+                          child: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: AppColors.error,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: isDark ? const Color(0xFF0C0C0E) : Colors.white),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -332,6 +361,7 @@ class _WideRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasUnreadChat = context.select<ChatProvider, bool>((p) => p.hasUnreadRooms);
     return NavigationRail(
       selectedIndex: selectedIndex,
       onDestinationSelected: onSelect,
@@ -341,7 +371,7 @@ class _WideRail extends StatelessWidget {
         color: AppColors.primary,
         fontWeight: FontWeight.bold,
       ),
-      destinations: const [
+      destinations: [
         NavigationRailDestination(
           icon: Icon(Icons.home_outlined),
           selectedIcon: Icon(Icons.home_rounded),
@@ -353,9 +383,9 @@ class _WideRail extends StatelessWidget {
           label: Text('Calendar'),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.forum_outlined),
-          selectedIcon: Icon(Icons.forum_rounded),
-          label: Text('Community'),
+          icon: _CommunityRailIcon(icon: Icons.forum_outlined, showDot: hasUnreadChat),
+          selectedIcon: _CommunityRailIcon(icon: Icons.forum_rounded, showDot: hasUnreadChat),
+          label: const Text('Community'),
         ),
         NavigationRailDestination(
           icon: Icon(Icons.folder_outlined),
@@ -370,4 +400,28 @@ class _WideRail extends StatelessWidget {
       ],
     );
   }
+}
+
+class _CommunityRailIcon extends StatelessWidget {
+  const _CommunityRailIcon({required this.icon, required this.showDot});
+
+  final IconData icon;
+  final bool showDot;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Icon(icon),
+          if (showDot)
+            const Positioned(
+              top: -2,
+              right: -3,
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: AppColors.error, shape: BoxShape.circle),
+                child: SizedBox(width: 8, height: 8),
+              ),
+            ),
+        ],
+      );
 }

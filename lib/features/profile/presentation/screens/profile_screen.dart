@@ -13,7 +13,6 @@ import '../../../../core/widgets/student_avatar.dart';
 import '../widgets/avatar_selection_sheet.dart';
 import '../../domain/models/college.dart';
 import '../../domain/models/user_profile.dart';
-import '../../domain/models/user_role.dart';
 import '../../domain/repositories/college_repository.dart';
 import '../../../leaderboard/presentation/leaderboard_provider.dart';
 import '../profile_provider.dart';
@@ -130,25 +129,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     super.dispose();
   }
 
-  Future<void> _toggleAdminRole() async {
-    final profileProvider = context.read<ProfileProvider>();
-    final current = profileProvider.profile;
-    if (current == null) return;
-
-    final newRole = current.role.isAdmin ? UserRole.student : UserRole.admin;
-    final updated = current.copyWith(role: newRole);
-
-    final saved = await profileProvider.updateProfile(updated);
-    if (mounted && saved != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Role switched to ${newRole.displayName}!'),
-          backgroundColor: AppColors.success,
-        ),
-      );
-    }
-  }
-
   Future<void> _saveProfile() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -252,7 +232,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     final email = profile?.email ?? auth.currentUser?.email ?? 'N/A';
-    final uid = profile?.id ?? auth.currentUser?.uid ?? 'N/A';
     final provider = profile?.authProvider ?? 'google.com';
     final isAdmin = profile?.role.isAdmin ?? false;
 
@@ -297,7 +276,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
               : _buildProfileDetailsView(
                   profile: profile,
                   email: email,
-                  uid: uid,
                   provider: provider,
                   isAdmin: isAdmin,
                 ),
@@ -373,7 +351,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Widget _buildProfileDetailsView({
     required UserProfile? profile,
     required String email,
-    required String uid,
     required String provider,
     required bool isAdmin,
   }) {
@@ -641,12 +618,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 value: provider == 'google.com' ? 'Google Authentication' : 'Email & Password',
                 iconColor: const Color(0xFF818CF8),
               ),
-              _buildDetailTile(
-                icon: Icons.key_rounded,
-                label: 'Firebase UID',
-                value: uid,
-                iconColor: const Color(0xFF818CF8),
-              ),
             ],
           ),
         ),
@@ -728,7 +699,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final textTheme = Theme.of(context).textTheme;
     final colorScheme = Theme.of(context).colorScheme;
     final email = profile?.email ?? '';
-    final uid = profile?.id ?? '';
     final provider = profile?.authProvider ?? 'google.com';
 
     return Column(
@@ -1121,18 +1091,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               color: AppColors.primary,
                             ),
                           ),
-                          InkWell(
-                            onTap: _toggleAdminRole,
-                            child: Chip(
-                              label: Text(
-                                profile?.role.displayName ?? 'Student',
-                                style: textTheme.labelSmall
-                                    ?.copyWith(fontSize: 10, fontWeight: FontWeight.bold),
-                              ),
-                              backgroundColor: isAdmin
-                                  ? AppColors.primary.withValues(alpha: 0.3)
-                                  : colorScheme.surfaceContainerHighest,
+                          Chip(
+                            label: Text(
+                              profile?.role.displayName ?? 'Student',
+                              style: textTheme.labelSmall
+                                  ?.copyWith(fontSize: 10, fontWeight: FontWeight.bold),
                             ),
+                            backgroundColor: isAdmin
+                                ? AppColors.primary.withValues(alpha: 0.3)
+                                : colorScheme.surfaceContainerHighest,
                           ),
                         ],
                       ),
@@ -1158,7 +1125,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Provider: $provider • UID: ${uid.substring(0, uid.length > 8 ? 8 : uid.length)}...',
+                              'Provider: $provider',
                               style:
                                   textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant),
                               maxLines: 1,

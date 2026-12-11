@@ -32,13 +32,28 @@ CREATE TABLE IF NOT EXISTS public.badges (
     icon_name TEXT NOT NULL DEFAULT 'military_tech'
 );
 
-CREATE TABLE IF NOT EXISTS public.user_badges (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-    badge_id TEXT NOT NULL REFERENCES public.badges(id) ON DELETE CASCADE,
-    date_earned TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (user_id, badge_id)
-);
+DO $$
+DECLARE
+    badge_id_type TEXT;
+BEGIN
+    SELECT format_type(a.atttypid, a.atttypmod)
+    INTO badge_id_type
+    FROM pg_attribute a
+    WHERE a.attrelid = 'public.badges'::regclass
+      AND a.attname = 'id'
+      AND NOT a.attisdropped;
+
+    EXECUTE format(
+        'CREATE TABLE IF NOT EXISTS public.user_badges (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            user_id TEXT NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+            badge_id %s NOT NULL REFERENCES public.badges(id) ON DELETE CASCADE,
+            date_earned TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (user_id, badge_id)
+        )',
+        badge_id_type
+    );
+END $$;
 
 CREATE INDEX IF NOT EXISTS user_badges_user_id_idx
     ON public.user_badges(user_id);

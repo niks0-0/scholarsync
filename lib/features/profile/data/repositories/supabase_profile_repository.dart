@@ -75,9 +75,10 @@ class SupabaseProfileRepository implements ProfileRepository {
   Future<UserProfile> updateProfile(UserProfile profile) async {
     _cacheProfile(profile);
     try {
+      final values = profile.toDbMap()..remove('role');
       final response = await SupabaseService.instance.client
           .from(_tableName)
-          .upsert(profile.toDbMap(), onConflict: 'id')
+          .upsert(values, onConflict: 'id')
           .select()
           .single();
 
@@ -124,10 +125,7 @@ class SupabaseProfileRepository implements ProfileRepository {
     String authProvider = 'google.com',
   }) async {
     final cleanEmail = email.trim().toLowerCase();
-    final isAdminAccount = cleanEmail == 'admin@scholarsync.com' ||
-        cleanEmail == 'admin' ||
-        cleanEmail.startsWith('admin@') ||
-        cleanEmail.contains('admin');
+    final isAdminAccount = cleanEmail == 'admin@scholarsync.com';
     final isDemoStudent = cleanEmail == 'student@scholarsync.com';
 
     // 1. Try to fetch existing profile

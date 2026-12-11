@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/services/notification_service.dart';
 import '../../../core/services/supabase_service.dart';
 import '../data/repositories/supabase_notification_repository.dart';
@@ -168,9 +169,56 @@ class NotificationProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> markAllRead(String userId) async {
-    await _repository.markAllAsRead(userId);
+  static const String _adminReadKey = 'scholarsync_admin_read_notifs';
+
+  Future<Set<String>> _getAdminReadIds() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return (prefs.getStringList(_adminReadKey) ?? const []).toSet();
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _saveAdminReadIds(Set<String> ids) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_adminReadKey, ids.take(200).toList());
+    } catch (_) {}
+  }
+
+  Future<void> markAllRead(String userId, {bool isAdmin = false}) async {
+    if (isAdmin || _loadedUserId == '__admin__') {
+      final existing = await _getAdminReadIds();
+      existing.addAll(_notifications.map((n) => n.id));
+      await _saveAdminReadIds(existing);
+    } else if (userId.isNotEmpty) {
+      await _repository.markAllAsRead(userId);
+    }
     _notifications = _notifications.map((n) => n.copyWith(isRead: true)).toList();
+    notifyListeners();
+  }
+
+  Future<void> markNotificationRead(
+    String notificationId, {
+    String? userId,
+    bool isAdmin = false,
+  }) async {
+    if (isAdmin || _loadedUserId == '__admin__') {
+      final existing = await _getAdminReadIds();
+      existing.add(notificationId);
+      await _saveAdminReadIds(existing);
+    } else {
+      try {
+        await SupabaseService.instance.client
+            .from('notifications')
+            .update({'is_read': true, 'read_at': DateTime.now().toIso8601String()})
+            .eq('id', notificationId);
+      } catch (_) {}
+    }
+    _notifications = _notifications
+        .map((n) => n.id == notificationId ? n.copyWith(isRead: true) : n)
+        .toList();
     notifyListeners();
   }
 
@@ -178,6 +226,15 @@ class NotificationProvider extends ChangeNotifier {
   /// pending study notes, moderation reports, and chat room requests).
   Future<void> loadAdminNotifications() async {
     if (_loadedUserId == '__admin__' && _pollTimer != null) return;
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    await _notifSubscription?.cancel();
+    _notifSubscription = null;
+    await _announcementSub?.cancel();
+    _announcementSub = null;
+    await _fcmForegroundSub?.cancel();
+    _fcmForegroundSub = null;
+
     _loadedUserId = '__admin__';
     _isLoading = true;
     notifyListeners();
@@ -186,6 +243,8 @@ class NotificationProvider extends ChangeNotifier {
     Future<void> fetchAdminFeed({bool emitAlerts = false}) async {
       try {
         final client = SupabaseService.instance.client;
+        final readIds = await _getAdminReadIds();
+        final cutoff = DateTime.now().subtract(const Duration(hours: 24));
         final items = <NotificationItem>[];
 
         final List<dynamic> students = await client
@@ -196,14 +255,16 @@ class NotificationProvider extends ChangeNotifier {
             .limit(15);
         for (final s in students) {
           final m = s as Map;
+          final ts = (DateTime.tryParse(m['created_at']?.toString() ?? '') ?? DateTime.now()).toLocal();
+          if (ts.isBefore(cutoff)) continue;
           final id = 'reg_${m['id']}';
           items.add(NotificationItem(
             id: id,
             title: 'New Student Registered',
             body: '${m['full_name'] ?? 'Student'} (${m['email'] ?? ''})',
             category: 'Registrations',
-            timestamp: DateTime.tryParse(m['created_at']?.toString() ?? '') ?? DateTime.now(),
-            isRead: !emitAlerts || seenIds.contains(id),
+            timestamp: ts,
+            isRead: readIds.contains(id),
             isAlert: false,
           ));
         }
@@ -216,14 +277,16 @@ class NotificationProvider extends ChangeNotifier {
             .limit(15);
         for (final n in notes) {
           final m = n as Map;
+          final ts = (DateTime.tryParse(m['created_at']?.toString() ?? '') ?? DateTime.now()).toLocal();
+          if (ts.isBefore(cutoff)) continue;
           final id = 'note_${m['id']}';
           items.add(NotificationItem(
             id: id,
             title: 'Pending Note Approval',
             body: m['title']?.toString() ?? 'New study note awaiting review',
             category: 'Notes',
-            timestamp: DateTime.tryParse(m['created_at']?.toString() ?? '') ?? DateTime.now(),
-            isRead: !emitAlerts || seenIds.contains(id),
+            timestamp: ts,
+            isRead: readIds.contains(id),
             isAlert: true,
           ));
         }
@@ -231,19 +294,21 @@ class NotificationProvider extends ChangeNotifier {
         final List<dynamic> reports = await client
             .from('moderation_reports')
             .select('id, reason, created_at')
-            .eq('status', 'open')
+            .eq('status', 'pending')
             .order('created_at', ascending: false)
             .limit(15);
         for (final r in reports) {
           final m = r as Map;
+          final ts = (DateTime.tryParse(m['created_at']?.toString() ?? '') ?? DateTime.now()).toLocal();
+          if (ts.isBefore(cutoff)) continue;
           final id = 'rep_${m['id']}';
           items.add(NotificationItem(
             id: id,
             title: 'Moderation Report',
             body: m['reason']?.toString() ?? 'Content flagged for review',
             category: 'Moderation',
-            timestamp: DateTime.tryParse(m['created_at']?.toString() ?? '') ?? DateTime.now(),
-            isRead: !emitAlerts || seenIds.contains(id),
+            timestamp: ts,
+            isRead: readIds.contains(id),
             isAlert: true,
           ));
         }

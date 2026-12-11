@@ -127,7 +127,7 @@ class ChatProvider extends ChangeNotifier {
 
       final readAt = DateTime.tryParse(prefs.getString(_readTimeKey(userId, room.id)) ?? '');
       final messageAt = room.latestMessageAt;
-      if (messageAt != null && readAt != null && !messageAt.isAfter(readAt)) {
+      if (messageAt != null && readAt != null && messageAt.isBefore(readAt)) {
         await _saveReadMarker(prefs, userId, room.id, messageId, messageAt);
         _unreadRoomIds.remove(room.id);
       } else if (_currentRoom?.id == room.id || room.latestMessageSenderId == userId) {
@@ -213,6 +213,7 @@ class ChatProvider extends ChangeNotifier {
       // Initial messages fetch
       final fetched = await _repository.fetchRoomMessages(room.id);
       _mergeLocalReactions(fetched);
+      if (fetched.isNotEmpty) _updateRoomSummary(fetched.last);
       await markRoomRead(
         room.id,
         userId,

@@ -37,8 +37,8 @@ class SupabaseNotificationRepository implements NotificationRepository {
           .single();
 
       return UserDevice.fromJson(response);
-    } catch (e) {
-      debugPrint('SupabaseNotificationRepository.registerDeviceToken error: $e');
+    } catch (_) {
+      if (kDebugMode) debugPrint('FCM device registration failed.');
       rethrow;
     }
   }
@@ -54,8 +54,8 @@ class SupabaseNotificationRepository implements NotificationRepository {
           .delete()
           .eq('user_id', firebaseUid)
           .eq('fcm_token', fcmToken);
-    } catch (e) {
-      debugPrint('SupabaseNotificationRepository.unregisterDeviceToken error: $e');
+    } catch (_) {
+      if (kDebugMode) debugPrint('FCM device unregistration failed.');
       rethrow;
     }
   }
@@ -71,8 +71,8 @@ class SupabaseNotificationRepository implements NotificationRepository {
       return (response as List)
           .map((json) => UserDevice.fromJson(json as Map<String, dynamic>))
           .toList();
-    } catch (e) {
-      debugPrint('SupabaseNotificationRepository.getUserDevices error: $e');
+    } catch (_) {
+      if (kDebugMode) debugPrint('Unable to fetch registered devices.');
       return [];
     }
   }
@@ -102,8 +102,8 @@ class SupabaseNotificationRepository implements NotificationRepository {
         }).toList();
       }
       return [];
-    } catch (e) {
-      debugPrint('Error fetching notifications from Supabase: $e');
+    } catch (_) {
+      if (kDebugMode) debugPrint('Unable to fetch notifications.');
       return [];
     }
   }
@@ -134,8 +134,8 @@ class SupabaseNotificationRepository implements NotificationRepository {
           .from(_notificationsTable)
           .update({'is_read': true, 'read_at': DateTime.now().toIso8601String()})
           .eq('user_id', userId);
-    } catch (e) {
-      debugPrint('Error marking notifications read: $e');
+    } catch (_) {
+      if (kDebugMode) debugPrint('Unable to mark notifications as read.');
     }
   }
 }

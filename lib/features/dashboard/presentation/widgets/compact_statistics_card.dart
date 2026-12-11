@@ -13,13 +13,21 @@ class CompactStatisticsCard extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final dashboard = context.watch<DashboardProvider>();
 
-    final attendancePct = dashboard.attendance?.overallPercentage ?? 82.5;
+    final attendance = dashboard.attendance;
+    final hasAttendance = attendance != null && attendance.totalClasses > 0;
     final pendingAssignments = dashboard.assignments.where((a) => !a.isCompleted).length;
     final todayLectures = dashboard.schedule.length;
     final upcomingEvents = dashboard.events.length;
 
     final stats = [
-      _StatItem('Attendance', '${attendancePct.toStringAsFixed(0)}%', Icons.pie_chart_rounded, AppColors.success),
+      _StatItem(
+        'Attendance',
+        hasAttendance ? '${attendance.overallPercentage.toStringAsFixed(0)}%' : '—',
+        Icons.pie_chart_rounded,
+        hasAttendance
+            ? (attendance.isWarning ? AppColors.error : AppColors.success)
+            : colorScheme.onSurfaceVariant,
+      ),
       _StatItem('Pending Tasks', '$pendingAssignments', Icons.assignment_late_outlined, AppColors.primary),
       _StatItem('Today Classes', '$todayLectures', Icons.schedule_rounded, Colors.orange),
       _StatItem('Upcoming Events', '$upcomingEvents', Icons.event_available_rounded, Colors.purple),

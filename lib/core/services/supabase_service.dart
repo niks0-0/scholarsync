@@ -99,7 +99,6 @@ class SupabaseService {
         'firebaseUid': firebaseUser.uid,
         'email': firebaseUser.email,
         'hasToken': hasToken,
-        'tokenPrefix': hasToken ? '${token.substring(0, 20)}...' : null,
         'message': 'Firebase ID token acquired successfully. Supabase bridge active.',
       };
     } catch (e) {

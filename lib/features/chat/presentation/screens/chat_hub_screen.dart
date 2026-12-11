@@ -200,6 +200,7 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
     final chat = context.watch<ChatProvider>();
     final allRooms = chat.rooms;
     final profile = context.watch<ProfileProvider>().profile;
+    final userId = context.watch<AuthProvider>().currentUser?.uid;
 
     final filteredRooms = allRooms.where((r) {
       if (_selectedCategory != null) {
@@ -263,7 +264,7 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
                   ),
                   IconButton.filledTonal(
                     icon: const Icon(Icons.refresh_rounded),
-                    onPressed: () => chat.loadRooms(collegeId: profile?.collegeId),
+                    onPressed: () => chat.loadRooms(collegeId: profile?.collegeId, userId: userId),
                     tooltip: 'Refresh Channels',
                   ),
                 ],
@@ -514,13 +515,31 @@ class _ChatHubScreenState extends State<ChatHubScreen> {
                                                 ],
                                               ],
                                             ),
+                                            if (room.latestMessageContent?.isNotEmpty == true) ...[
+                                              const SizedBox(height: 5),
+                                              Text(
+                                                '${room.latestMessageSenderId == userId ? 'You: ' : ''}${room.latestMessageContent}',
+                                                style: theme.textTheme.bodySmall?.copyWith(
+                                                  color: chat.isRoomUnread(room.id)
+                                                      ? (isDark ? Colors.white : AppColors.textPrimary)
+                                                      : (isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
+                                                  fontWeight: chat.isRoomUnread(room.id) ? FontWeight.w700 : FontWeight.normal,
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ],
                                           ],
                                         ),
                                       ),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
-                                      ),
+                                      if (chat.isRoomUnread(room.id))
+                                        Container(
+                                          width: 9,
+                                          height: 9,
+                                          margin: const EdgeInsets.only(right: 8),
+                                          decoration: const BoxDecoration(color: AppColors.error, shape: BoxShape.circle),
+                                        ),
+                                      Icon(Icons.chevron_right_rounded, color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary),
                                     ],
                                   ),
                                 ),

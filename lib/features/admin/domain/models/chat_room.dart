@@ -17,6 +17,10 @@ class ChatRoom {
     this.lockedAt,
     this.createdBy,
     this.createdAt,
+    this.latestMessageId,
+    this.latestMessageContent,
+    this.latestMessageSenderId,
+    this.latestMessageAt,
   });
 
   final String id;
@@ -36,8 +40,16 @@ class ChatRoom {
   final DateTime? lockedAt;
   final String? createdBy;
   final DateTime? createdAt;
+  final String? latestMessageId;
+  final String? latestMessageContent;
+  final String? latestMessageSenderId;
+  final DateTime? latestMessageAt;
 
   factory ChatRoom.fromJson(Map<String, dynamic> json) {
+    final messages = json['chat_messages'] as List<dynamic>? ?? const [];
+    final latest = messages.isEmpty
+        ? null
+        : Map<String, dynamic>.from(messages.first as Map);
     return ChatRoom(
       id: json['id']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
@@ -58,6 +70,12 @@ class ChatRoom {
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())
           : null,
+      latestMessageId: latest?['id']?.toString(),
+      latestMessageContent: latest?['content']?.toString(),
+      latestMessageSenderId: latest?['sender_id']?.toString(),
+      latestMessageAt: latest?['created_at'] == null
+          ? null
+          : DateTime.tryParse(latest!['created_at'].toString()),
     );
   }
 
@@ -97,6 +115,10 @@ class ChatRoom {
     String? lockReason,
     DateTime? lockedAt,
     String? createdBy,
+    String? latestMessageId,
+    String? latestMessageContent,
+    String? latestMessageSenderId,
+    DateTime? latestMessageAt,
   }) {
     return ChatRoom(
       id: id ?? this.id,
@@ -116,6 +138,10 @@ class ChatRoom {
       lockedAt: lockedAt ?? this.lockedAt,
       createdBy: createdBy ?? this.createdBy,
       createdAt: createdAt,
+      latestMessageId: latestMessageId ?? this.latestMessageId,
+      latestMessageContent: latestMessageContent ?? this.latestMessageContent,
+      latestMessageSenderId: latestMessageSenderId ?? this.latestMessageSenderId,
+      latestMessageAt: latestMessageAt ?? this.latestMessageAt,
     );
   }
 }

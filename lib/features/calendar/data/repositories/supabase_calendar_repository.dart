@@ -37,7 +37,11 @@ class SupabaseCalendarRepository implements CalendarRepository {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         '$_personalPrefix$_currentUid',
-        jsonEncode(events.map((e) => e.toJson()).toList()),
+        jsonEncode(events.map((e) => {
+          ...e.toJson(),
+          'start_date': e.startDate.toIso8601String(),
+          if (e.endDate != null) 'end_date': e.endDate!.toIso8601String(),
+        }).toList()),
       );
     } catch (e) {
       debugPrint('Personal calendar write warning: $e');
@@ -87,7 +91,7 @@ class SupabaseCalendarRepository implements CalendarRepository {
           .toList();
     } catch (e) {
       debugPrint('SupabaseCalendarRepository query warning: $e');
-      adminEvents = _getFallbackAcademicEvents();
+      adminEvents = [];
     }
 
     final combined = [...adminEvents, ...personal]
@@ -145,57 +149,4 @@ class SupabaseCalendarRepository implements CalendarRepository {
     }
   }
 
-  List<AcademicCalendarEvent> _getFallbackAcademicEvents() {
-    final now = DateTime.now();
-    return [
-      AcademicCalendarEvent(
-        id: 'event-1',
-        title: 'Mid-Semester Examinations Commence',
-        description: 'Compulsory written examination across all engineering departments.',
-        eventType: 'exam',
-        startDate: DateTime(now.year, now.month, 24),
-        endDate: DateTime(now.year, now.month, 29),
-        targetSemester: 5,
-      ),
-      AcademicCalendarEvent(
-        id: 'event-2',
-        title: 'Project Phase-1 Prototype Evaluation',
-        description: 'Submission of design documentation and working module demo to guide.',
-        eventType: 'deadline',
-        startDate: DateTime(now.year, now.month, 28),
-        targetBranch: 'Computer Science & Engineering',
-      ),
-      AcademicCalendarEvent(
-        id: 'event-3',
-        title: 'National Gandhi Jayanti & Holiday',
-        description: 'Campus remains closed. All laboratory sessions rescheduled.',
-        eventType: 'holiday',
-        startDate: DateTime(now.year, 10, 2),
-      ),
-      AcademicCalendarEvent(
-        id: 'event-4',
-        title: 'Annual TechFest & Hackathon Inception',
-        description: 'Inter-college 36-hour hackathon and robotics exhibition in Main Auditorium.',
-        eventType: 'event',
-        startDate: DateTime(now.year, 10, 14),
-        endDate: DateTime(now.year, 10, 16),
-      ),
-      AcademicCalendarEvent(
-        id: 'event-5',
-        title: 'End-Term Lab Practical Examinations',
-        description: 'Internal and external viva-voce examination for semester laboratories.',
-        eventType: 'exam',
-        startDate: DateTime(now.year, 11, 10),
-        endDate: DateTime(now.year, 11, 15),
-      ),
-      AcademicCalendarEvent(
-        id: 'event-6',
-        title: 'Diwali Break & Winter Recess Begins',
-        description: 'Academic activities suspended for the festive vacation.',
-        eventType: 'holiday',
-        startDate: DateTime(now.year, 11, 1),
-        endDate: DateTime(now.year, 11, 5),
-      ),
-    ];
-  }
 }

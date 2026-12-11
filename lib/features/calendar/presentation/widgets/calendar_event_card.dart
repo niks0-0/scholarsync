@@ -26,6 +26,11 @@ class CalendarEventCard extends StatelessWidget {
 
     final start = event.startDate;
     final end = event.endDate;
+    final effectiveEnd = end ??
+        ((start.hour == 0 && start.minute == 0)
+            ? DateTime(start.year, start.month, start.day, 23, 59, 59)
+            : start);
+    final isCompleted = DateTime.now().isAfter(effectiveEnd);
     final dateStr = end == null || (start.year == end.year && start.month == end.month && start.day == end.day)
         ? '${_monthShort[start.month - 1]} ${start.day}, ${start.year}'
         : '${_monthShort[start.month - 1]} ${start.day} – ${_monthShort[end.month - 1]} ${end.day}, ${end.year}';
@@ -80,6 +85,22 @@ class CalendarEventCard extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: (isCompleted ? AppColors.success : AppColors.info).withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              isCompleted ? 'COMPLETED' : 'UPCOMING',
+                              style: TextStyle(
+                                color: isCompleted ? AppColors.success : AppColors.info,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
                           _buildCategoryBadge(context, event.eventType, color),
                         ],
                       ),

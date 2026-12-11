@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:scholarsync/core/constants/app_dimensions.dart';
 import 'package:scholarsync/core/theme/app_colors.dart';
+import 'package:scholarsync/core/utils/url_launcher_helper.dart';
 import 'package:scholarsync/features/admin/domain/models/moderation_report.dart';
 import 'package:scholarsync/features/admin/domain/models/moderation_context.dart';
 import 'package:scholarsync/features/admin/domain/models/chat_message.dart';
@@ -141,6 +142,28 @@ class _AdminModerationScreenState extends State<AdminModerationScreen> {
                                   'Reported User: ${report.reportedUserName ?? report.reportedUserId}',
                                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.white),
                                 ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Reported By: ${report.reporterName ?? report.reporterId ?? 'Unknown'} • Type: ${report.entityType.toUpperCase()}',
+                                  style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.7)),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Concern / Reason: ${report.reason}',
+                                  style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.9)),
+                                ),
+                                if (report.evidenceUrl != null && report.evidenceUrl!.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  OutlinedButton.icon(
+                                    icon: const Icon(Icons.attach_file_rounded, size: 15),
+                                    label: const Text('Inspect Evidence', style: TextStyle(fontSize: 12)),
+                                    onPressed: () => UrlLauncherHelper.openDocument(
+                                      context,
+                                      report.evidenceUrl!,
+                                      title: 'Report Evidence',
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -187,6 +210,21 @@ class _AdminModerationScreenState extends State<AdminModerationScreen> {
                                   // Subsequent Messages
                                   for (final m in modContext.nextMessages) _buildMessageRow(m, isTarget: false),
                                 ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+                          ] else ...[
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F1015),
+                                borderRadius: BorderRadius.circular(AppDimensions.radiusMd),
+                                border: Border.all(color: const Color(0xFF1E2028)),
+                              ),
+                              child: Text(
+                                'Target ${report.entityType.toUpperCase()} (${report.entityId})\nReason: ${report.reason}',
+                                style: TextStyle(fontSize: 12, color: Colors.white.withValues(alpha: 0.75)),
                               ),
                             ),
                             const SizedBox(height: 16),

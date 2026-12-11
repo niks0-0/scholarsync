@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:scholarsync/core/constants/app_dimensions.dart';
 import 'package:scholarsync/core/theme/app_colors.dart';
+import 'package:scholarsync/core/utils/url_launcher_helper.dart';
 import 'package:scholarsync/features/admin/domain/models/study_note.dart';
 import 'package:scholarsync/features/admin/presentation/admin_provider.dart';
 import 'package:scholarsync/features/auth/auth_provider.dart';
@@ -29,6 +30,50 @@ class _AdminNotesScreenState extends State<AdminNotesScreen> {
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _showInspectNoteDialog(BuildContext context, StudyNote item, AdminProvider admin) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(item.title),
+        content: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Status: ${item.status.toUpperCase()}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              const SizedBox(height: 6),
+              Text('File Type: ${item.fileType.toUpperCase()}', style: const TextStyle(fontSize: 12)),
+              Text('Uploader: ${item.uploaderName ?? item.uploaderId}', style: const TextStyle(fontSize: 12)),
+              const SizedBox(height: 10),
+              if (item.description != null && item.description!.isNotEmpty) ...[
+                const Text('Description:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                const SizedBox(height: 4),
+                Text(item.description!, style: const TextStyle(fontSize: 13)),
+                const SizedBox(height: 10),
+              ],
+              const Text('File / Link:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              const SizedBox(height: 4),
+              SelectableText(item.fileUrl, style: const TextStyle(fontSize: 11, color: AppColors.primary)),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            icon: const Icon(Icons.open_in_new_rounded, size: 16),
+            label: const Text('Open File'),
+            onPressed: () {
+              UrlLauncherHelper.openDocument(context, item.fileUrl, title: item.title);
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   void _showRejectReasonDialog(BuildContext context, StudyNote note) {
@@ -460,13 +505,18 @@ class _AdminNotesScreenState extends State<AdminNotesScreen> {
                                     'Uploader: ${item.uploaderName ?? item.uploaderId}',
                                     style: textTheme.labelSmall?.copyWith(color: colorScheme.onSurfaceVariant),
                                   ),
-                                  if (isPending) ...[
-                                    const SizedBox(height: 12),
-                                    Wrap(
-                                      alignment: WrapAlignment.end,
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: [
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    alignment: WrapAlignment.end,
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        icon: const Icon(Icons.visibility_outlined, size: 16),
+                                        label: const Text('Inspect Content'),
+                                        onPressed: () => _showInspectNoteDialog(context, item, admin),
+                                      ),
+                                      if (isPending) ...[
                                         OutlinedButton.icon(
                                           icon: const Icon(Icons.close_rounded, size: 16, color: AppColors.error),
                                           label: const Text('Reject', style: TextStyle(color: AppColors.error)),
@@ -489,8 +539,8 @@ class _AdminNotesScreenState extends State<AdminNotesScreen> {
                                           },
                                         ),
                                       ],
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ],
                               ),
                             );
